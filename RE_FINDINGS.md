@@ -16453,3 +16453,46 @@ Hardware checks on the final build (kernel 7.0.0-30):
 | `arecord` with 20/40/500 ms buffers, no source | rc 0, full length |
 | 30 x two cards start/stop/close at once; 25 x kill -9 at random points | 0 failures, no kernel warnings |
 | `rmmod` with a capture open | refused ("in use") |
+
+## M267 (hardware, 2026-12-21): hot-plug and source mode changes during a capture; the audio buffer is now 512 KiB
+
+One ffmpeg per run, as a recorder would use it: `-f v4l2 -input_format h264`
+plus `-f alsa`, muxed into mkv (`-c:v copy -c:a pcm_s16le`), port 4, 1 s
+status log alongside. The operator worked the cable and the source (a media
+player) by hand.
+
+| Action | Driver | Recording |
+|---|---|---|
+| unplug ~26 s, replug | "HDMI signal lost; showing NO SIGNAL until it returns" / "HDMI signal back: 1920x1080p@60" | last live frame, 1.75 s gap, NO SIGNAL at 2 fps, then 60 fps again on the same encoder (no spawn); ffmpeg ran on |
+| 1080p60 -> 1080p30 (no drop-out) | nothing: frames kept coming, so the monitor never re-read the receiver (it stays off the receiver while frames arrive, M233) and kept reporting 1080p60 | the encoder, still set up for 60, delivered 30 fps of the 30 Hz input; no gap |
+| 1080p30 -> 720p60 | "no frames for 1872ms although the receiver reports lock", then "HDMI source changed to 1280x720p@60 (encoder runs 1920x1080p@60); NO SIGNAL until the application restarts the capture" | NO SIGNAL at 2 fps; a new size needs the application to renegotiate (as designed, M256) |
+| 720p60 -> 1080p30 | measured while NO SIGNAL was up; "held 1920x1080p@30 for 4400ms; restarting the encoder for it (automatic restart 1 of 4)" | live 30.0 fps again after ~6 s of NO SIGNAL; 0.8 s of silence fill bridged the restart |
+| 1080p30 -> 1080p60 (no drop-out) | nothing again; keeps reporting 30 | the encoder, set up for 30, delivered ~62 fps |
+
+So the encoder follows the input's frame rate by itself; only the rate the
+driver reports goes stale when the source changes rate without dropping the
+link for MZ0380_HOTPLUG_STALL_MS. Not fixed: noticing it would mean reading
+the receiver during live capture or timing the frame cadence.
+
+**Audio overran at both video stalls** (unplug, 720p switch): ffmpeg logged
+"ALSA buffer xrun" twice and the track lost 3.77 s of 296 s. ffmpeg 8's
+scheduler stops reading an input that runs ahead of the others, so while the
+video input has no packet - up to ~1.8 s before NO SIGNAL goes up - it stops
+reading audio, and our 256 KiB maximum lasts 1.37 s at 48 kHz stereo.
+Reproduced without the operator by holding card GPIO 0 low (M263: the card
+then drops every frame while its audio keeps running) through
+`/proc/mz0380-hdmi gpiodir 0 0 3` for N s and back:
+
+| Stall | 256 KiB | 512 KiB |
+|---|---|---|
+| 1 s (1.05 s video gap) | 0 xruns, 29.99 s of 30 | - |
+| 3 s (1.76 s gap, then NO SIGNAL) | 1 xrun, 28.55 s of 30 | 0 xruns, 29.99 s |
+| 4 s | - | 0 xruns, 29.99 s |
+
+ffmpeg asks for the largest buffer offered up to 131072 frames (2.73 s), so
+the maximum is now 512 KiB. Applications that choose their own size (arecord:
+500 ms) are unaffected.
+
+(A note for anyone checking A/V drift in mkv: Matroska stores 1 ms
+timestamps, so ffprobe reports each 1024-frame packet as 21.00 ms instead of
+21.33 ms, which looks like a 1.56% drift; count samples instead.)
