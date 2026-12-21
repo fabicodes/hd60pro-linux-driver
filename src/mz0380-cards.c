@@ -17,12 +17,19 @@
 const struct mz0380_board mz0380_boards[] = {
 	[MZ0380_BOARD_UNKNOWN] = {
 		.name = "UNKNOWN/GENERIC",
+		.video_channels = 1,
 	},
 	[MZ0380_BOARD_ELGATO_HD60_PRO] = {
 		.name = "Elgato Game Capture HD60 Pro",
+		.video_channels = 1,
 	},
 	[MZ0380_BOARD_ELGATO_HD60_PRO_REV3] = {
 		.name = "Elgato Game Capture HD60 Pro (Rev.3)",
+		.video_channels = 1,
+	},
+	[MZ0380_BOARD_YUAN_MZ0381_4CH] = {
+		.name = "YUAN MZ0381 (4-ch HDMI)",
+		.video_channels = 4,
 	},
 };
 const unsigned int mz0380_bcount = ARRAY_SIZE(mz0380_boards);
@@ -88,6 +95,7 @@ int mz0380_card_setup(struct mz0380_dev *dev)
 	switch (dev->board) {
 	case MZ0380_BOARD_ELGATO_HD60_PRO:
 	case MZ0380_BOARD_ELGATO_HD60_PRO_REV3:
+	case MZ0380_BOARD_YUAN_MZ0381_4CH:
 		break;
 	default:
 		return 0;

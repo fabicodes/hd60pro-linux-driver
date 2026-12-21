@@ -12,7 +12,7 @@ MODULE_VERSION(MZ0380_VERSION);
 
 static unsigned int card[] = { [0 ... (MZ0380_MAXBOARDS - 1)] = UNSET };
 module_param_array(card, uint, NULL, 0444);
-MODULE_PARM_DESC(card, "board type override per card: 1 = HD60 Pro, 2 = HD60 Pro Rev.3");
+MODULE_PARM_DESC(card, "board type override per card: 1 = HD60 Pro, 2 = HD60 Pro Rev.3, 3 = YUAN MZ0381 (4-ch)");
 
 /*
  * M245: card numbers are allocated, not counted. A plain counter was never
@@ -79,8 +79,25 @@ static void mz0380_identify_board(struct mz0380_dev *dev)
 			dev->board = mz0380_subids[i].card;
 	}
 	if (dev->board == UNSET) {
-		dev->board = MZ0380_BOARD_UNKNOWN;
-		mz0380_card_list(dev);
+		/*
+		 * MZ0381 Rev.3 silicon with a subsystem this table does not
+		 * know: the YUAN MZ0381 (4-ch HDMI) is the known
+		 * product here - its subsystem IDs are not published (the
+		 * card-side product register 0x8200002C reads 0x12ABB5CF,
+		 * written by U-Boot). Elgato Rev.3 cards carry 1cfa:0010 and
+		 * matched in the loop above. Force card=2 for Elgato Rev.3 if
+		 * a future 0381 with a known subsystem is ever not Elgato.
+		 */
+		if (dev->pci->device == 0x0381) {
+			dev->board = MZ0380_BOARD_YUAN_MZ0381_4CH;
+			dev_info(&dev->pci->dev,
+				 "MZ0381 with unknown subsystem %04x:%04x - assuming YUAN MZ0381 4-ch\n",
+				 dev->pci->subsystem_vendor,
+				 dev->pci->subsystem_device);
+		} else {
+			dev->board = MZ0380_BOARD_UNKNOWN;
+			mz0380_card_list(dev);
+		}
 	}
 }
 
@@ -123,6 +140,21 @@ static int mz0380_dev_setup(struct mz0380_dev *dev)
 		dev->bar_nr[i] = -1;
 
 	mz0380_identify_board(dev);
+
+	/*
+	 * Multi-input boards: validate the requested HDMI input against the
+	 * board profile; out-of-range falls back to input 0.
+	 */
+	if (mz0380_video_channel >= mz0380_boards[dev->board].video_channels) {
+		if (mz0380_video_channel)
+			dev_warn(&dev->pci->dev,
+				 "video_channel=%u out of range for %u-input board - using 0\n",
+				 mz0380_video_channel,
+				 mz0380_boards[dev->board].video_channels);
+		dev->video_channel = 0;
+	} else {
+		dev->video_channel = mz0380_video_channel;
+	}
 
 	ret = mz0380_request_bar(dev, MZ0380_MAP_BAR_MMIO, MZ0380_BAR_MMIO);
 	if (ret < 0)
@@ -393,6 +425,8 @@ static const struct pci_device_id mz0380_pci_tbl[] = {
 	/* Rev. 3 (device id 0x0381)               1cfa:0010 */
 	{ .vendor = 0x12ab, .device = 0x0381,
 	  .subvendor = 0x1cfa, .subdevice = 0x0010 },
+	/* Any other 0381: YUAN MZ0381 4-ch (subsystems unknown) */
+	{ .vendor = 0x12ab, .device = 0x0381 },
 	/* Prototype                               12ab:05cf */
 	{ .vendor = 0x12ab, .device = 0x0380,
 	  .subvendor = 0x12ab, .subdevice = 0x05cf },
