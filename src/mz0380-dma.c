@@ -814,6 +814,11 @@ void mz0380_handle_event_snapshot(struct mz0380_dev *dev, u32 event)
 	bool ack_now = false;
 	u16 next;
 
+	WRITE_ONCE(dev->event_bits_seen, dev->event_bits_seen | event);
+	if (!(event & (MZ0380_AUDIO_EVENT_MASK | MZ0380_MB_EVENT_CMD_DONE |
+		       BIT(dev->video_channel))))
+		dev->event_other_count++;
+
 	if ((event & MZ0380_AUDIO_EVENT_MASK) && dev->audio_capable &&
 	    READ_ONCE(dev->frame_events_accepting))
 		mz0380_audio_event_snapshot(dev, event);

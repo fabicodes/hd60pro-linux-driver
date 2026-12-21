@@ -88,7 +88,6 @@ module_param_named(video_channel, mz0380_video_channel, uint, 0444);
 MODULE_PARM_DESC(video_channel,
 		 "HDMI input to stream on 4-channel boards: 0-3 (default 0). Must be 0 on 1-channel boards");
 
-
 /*
  * SET_VIC is acked by the tinyvenc the card forks for it, once that process has
  * started. Windows (mz0380.x64.sys 1.1.0.190) waits 5 s for it and carries on
@@ -100,6 +99,26 @@ unsigned int mz0380_setvic_timeout_ms = 10000;
 module_param_named(setvic_timeout_ms, mz0380_setvic_timeout_ms, uint, 0644);
 MODULE_PARM_DESC(setvic_timeout_ms,
 		 "how long to wait for the card's encoder to acknowledge SET_VIC, in ms (default 10000; Windows waits 5000)");
+
+/*
+ * M265: arm the card's own no-signal splash thread
+ * (SET_PREVIEW_PARAMS byte 14 fake_frame_off = 0, what Windows sends). A
+ * diagnostic: splash frames arriving prove the encoder -> DMA -> EVENT path
+ * independently of the receiver -> VIC input.
+ */
+bool mz0380_card_splash;
+module_param_named(card_splash, mz0380_card_splash, bool, 0644);
+MODULE_PARM_DESC(card_splash, "let the card render its own NO SIGNAL splash (fake_frame_off=0, as Windows); diagnostic, default off");
+
+/*
+ * M265: start the card encoder even when this EP's own receiver is unlocked,
+ * at the capture size (1920x1080p60 by default). A wiring diagnostic for the
+ * 4-SoC MZ0381: does an EP whose MST3367 sees nothing capture another EP's
+ * receiver output?
+ */
+bool mz0380_force_start;
+module_param_named(force_start, mz0380_force_start, bool, 0644);
+MODULE_PARM_DESC(force_start, "start the card encoder without a locked source, at the capture size (diagnostic, default off)");
 
 unsigned int mz0380_aic_bits = 16;
 module_param_named(aic_bits, mz0380_aic_bits, uint, 0644);

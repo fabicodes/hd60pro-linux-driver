@@ -209,6 +209,8 @@ struct mz0380_dev {
 	bool irq_requested;
 	atomic_t irq_count;
 	atomic_t irq_video_count;
+	u32 event_bits_seen;	/* OR of every EVENT word seen (M265) */
+	u32 event_other_count;	/* events with neither video nor audio bits */
 
 	/* Command mailbox */
 	struct mutex cmd_lock;
@@ -425,6 +427,8 @@ extern unsigned int mz0380_fault_inject;
 extern unsigned int mz0380_mode_follow;
 extern unsigned int mz0380_video_channel;
 extern unsigned int mz0380_setvic_timeout_ms;
+extern bool mz0380_card_splash;
+extern bool mz0380_force_start;
 extern bool mz0380_aic_every_frame;
 extern unsigned int mz0380_aic_channels;
 extern unsigned int mz0380_aic_bits;

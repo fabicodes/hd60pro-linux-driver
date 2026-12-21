@@ -200,6 +200,10 @@ static int mz0380_start_fresh(struct mz0380_dev *dev)
 	 * One lock-byte read is enough to prove the empty-input case; the
 	 * monitor performs the full measurement once lock appears.
 	 */
+	if (mz0380_force_start) {
+		dev_warn(&dev->pci->dev, "force_start: starting the encoder without a locked source\n");
+		goto start;
+	}
 	if (mz0380_stream_without_signal && mz0380_persistent_h264) {
 		ret = mz0380_mst3367_read_lock(dev, &locked, false);
 		if (!ret && !locked)
@@ -219,7 +223,7 @@ static int mz0380_start_fresh(struct mz0380_dev *dev)
 	ret = mz0380_check_geometry(dev);
 	if (ret)
 		return ret;
-
+start:
 	dev->video_sequence = 0;
 	WRITE_ONCE(dev->h264_waiting_for_idr, true);
 	WRITE_ONCE(dev->last_h264_frame_stamp, jiffies);

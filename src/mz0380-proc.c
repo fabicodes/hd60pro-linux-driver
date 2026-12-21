@@ -79,7 +79,7 @@ static void mz0380_state_pipeline(struct seq_file *m, struct mz0380_dev *dev)
 	 * M169: the number that decides whether the next hardware run is safe.
 	 * Per load - scripts/mz0380-spawns.sh accumulates it per power cycle.
 	 */
-	seq_printf(m, "  enc spawns : %u since insmod (card wedges somewhere in 8-18 per POWER CYCLE)\n",
+	seq_printf(m, "  enc spawns : %u since insmod (HD60 Pro: wedge reported at 8-18 per power cycle; an MZ0381 EP passed 20+, M263)\n",
 		   dev->encoder_spawns);
 	seq_printf(m, "  pipeline   : %s, VB2 %s, %u attachment(s), %u cached SPS/PPS bytes%s%s\n",
 		   READ_ONCE(dev->pipeline_running) ? "running" : "stopped",
@@ -98,6 +98,9 @@ static void mz0380_state_pipeline(struct seq_file *m, struct mz0380_dev *dev)
 		   atomic_read(&dev->irq_count),
 		   atomic_read(&dev->irq_video_count),
 		   (unsigned long long)READ_ONCE(dev->frame_event_drops));
+	seq_printf(m, "  event bits : %08x seen (OR of every EVENT), %u with no video/audio/cmd bit\n",
+		   READ_ONCE(dev->event_bits_seen),
+		   READ_ONCE(dev->event_other_count));
 	mz0380_dma_blocks_show(m, dev);
 }
 
@@ -276,6 +279,100 @@ static int mz0380_hdmi_csc(struct mz0380_dev *dev, const char *args)
 	return ret;
 }
 
+/*
+ * M265: card GPIO read-back and single-pin drive, to
+ * compare the MZ0381 pin state with what the YUAN Windows driver leaves.
+ *   gpio                     read the GPIO data word of every endpoint
+ *   gpio <pin> <0|1> [nr]    drive one pin (op 0x15), optionally one EP only
+ */
+static int mz0380_hdmi_gpio(struct mz0380_dev *dev, const char *args)
+{
+	unsigned int pin, level, nr = UINT_MAX;
+	u32 params[2], reply[3];
+	u32 status = 0;
+	int n, ret;
+
+	if (!*args) {
+		params[0] = 0xffff;
+		params[1] = 0;
+		ret = mz0380_send_command_reply(dev, MZ0380_CMD_GPIO_READ, params,
+						2, &status, 500, reply, 3);
+		dev_info(&dev->pci->dev,
+			 "gpio read: ret=%d status=%08x reply %08x %08x %08x\n",
+			 ret, status, reply[0], reply[1], reply[2]);
+		return ret;
+	}
+	n = sscanf(args, "%u %u %u", &pin, &level, &nr);
+	if (n < 2 || pin > 31 || level > 1)
+		return -EINVAL;
+	if (n == 3 && nr != dev->nr)
+		return 0;
+	params[0] = 1u << pin;
+	params[1] = level << pin;
+	ret = mz0380_send_command(dev, MZ0380_CMD_GPIO_SET, params, 2,
+				  &status, 500);
+	dev_info(&dev->pci->dev, "gpio pin %u <- %u: ret=%d status=%08x\n",
+		 pin, level, ret, status);
+	return ret;
+}
+
+/*
+ * M265: spawn-free bus survey over the REG_READ (0x1a) proxy. A NAK reads back
+ * as 0x00 (mst_bus_alive), so a device counts as present when any of its
+ * first 16 registers is non-zero.  "i2cscan [nr]" limits it to one EP.
+ */
+/* M263: op 0x17 per ep.ko - bit 1 = gpio_direction_input, 0 = output low. */
+static int mz0380_hdmi_gpiodir(struct mz0380_dev *dev, const char *args)
+{
+	unsigned int pin, input, nr = UINT_MAX;
+	u32 params[2];
+	u32 status = 0;
+	int n, ret;
+
+	n = sscanf(args, "%u %u %u", &pin, &input, &nr);
+	if (n < 2 || pin > 19 || input > 1)
+		return -EINVAL;
+	if (n == 3 && nr != dev->nr)
+		return 0;
+	params[0] = 1u << pin;
+	params[1] = input << pin;
+	ret = mz0380_send_command(dev, MZ0380_CMD_GPIO_DIR, params, 2,
+				  &status, 500);
+	dev_info(&dev->pci->dev, "gpio pin %u direction <- %s: ret=%d status=%08x\n",
+		 pin, input ? "input" : "output-low", ret, status);
+	return ret;
+}
+
+static int mz0380_hdmi_i2cscan(struct mz0380_dev *dev, const char *args)
+{
+	unsigned int nr = UINT_MAX, chip, reg, found = 0;
+
+	if (*args && kstrtouint(args, 0, &nr))
+		return -EINVAL;
+	if (nr != UINT_MAX && nr != dev->nr)
+		return 0;
+	for (chip = 0x02; chip <= 0xfe; chip += 2) {
+		u8 v[16];
+		unsigned int nz = 0;
+
+		for (reg = 0; reg < 16; reg++) {
+			u32 val = 0;
+
+			if (mz0380_periph_read(dev, chip, reg, &val))
+				val = 0;
+			v[reg] = val & 0xff;
+			nz += !!v[reg];
+		}
+		if (!nz)
+			continue;
+		found++;
+		dev_info(&dev->pci->dev, "i2cscan: 0x%02x answers (%u/16 non-zero): %*ph\n",
+			 chip, nz, 16, v);
+	}
+	dev_info(&dev->pci->dev, "i2cscan: %u device(s) with non-zero registers\n", found);
+	return 0;
+}
+
 static const struct {
 	const char *name;
 	int (*fn)(struct mz0380_dev *dev, const char *args);
@@ -289,6 +386,12 @@ static const struct {
 	  "hpd [n] [gap_ms] pulse hot-plug n times (default 5 x 4000 ms)" },
 	{ "edid", mz0380_hdmi_edid,
 	  "edid             re-push the EDID and re-pulse hot-plug" },
+	{ "gpiodir", mz0380_hdmi_gpiodir,
+	  "gpiodir <pin> <1=input|0=output-low> [nr]  set a card GPIO direction (diagnostic)" },
+	{ "i2cscan", mz0380_hdmi_i2cscan,
+	  "i2cscan [nr]     list I2C devices on the card bus (regs 0..15 non-zero)" },
+	{ "gpio", mz0380_hdmi_gpio,
+	  "gpio [pin 0|1 [nr]] read card GPIOs, or drive one pin (diagnostic)" },
 };
 
 static int mz0380_proc_hdmi_show(struct seq_file *m, void *v)

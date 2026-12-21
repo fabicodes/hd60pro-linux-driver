@@ -112,7 +112,8 @@ static int mz0380_stream_set_preview(struct mz0380_dev *dev, u32 fps)
 
 	post[0] = dev->deliver_raw ? MZ0380_PREVIEW_MASK_BITMAP : 0;
 	post[1] = (fps & 0xff) << 8 | (mz0380_post_skip & 0xff) << 16;
-	post[2] = MZ0380_PREVIEW_DIE_EN | MZ0380_PREVIEW_FAKE_FRAME_OFF << 16;
+	post[2] = MZ0380_PREVIEW_DIE_EN |
+		  (mz0380_card_splash ? 0 : MZ0380_PREVIEW_FAKE_FRAME_OFF) << 16;
 
 	return mz0380_send_command(dev, MZ0380_CMD_POST_PROC, post,
 				   ARRAY_SIZE(post), NULL, 5000);
@@ -276,8 +277,10 @@ static void mz0380_pipeline_record(struct mz0380_dev *dev, u32 fps,
 
 int mz0380_dma_start(struct mz0380_dev *dev)
 {
-	u32 in_w = dev->capture.source_width ?: dev->detected_timings.bt.width;
-	u32 in_h = dev->capture.source_height ?: dev->detected_timings.bt.height;
+	u32 in_w = dev->capture.source_width ?: dev->detected_timings.bt.width ?:
+		   (mz0380_force_start ? dev->capture.width : 0);
+	u32 in_h = dev->capture.source_height ?: dev->detected_timings.bt.height ?:
+		   (mz0380_force_start ? dev->capture.height : 0);
 	u32 fps = dev->capture.source_fps ?:
 		  mz0380_source_fps(&dev->detected_timings) ?: 60;
 	bool aic_newly_armed = false;
