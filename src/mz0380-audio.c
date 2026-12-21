@@ -14,7 +14,11 @@
  *  aic_bits and aic_freq, 2 x 16-bit at 48 kHz by default - so that is the one
  *  format offered. Audio only flows while the card's pipeline is running, i.e.
  *  while something is (or, with the persistent pipeline, has been) capturing
- *  video: a capture opened on its own waits for the first slot.
+ *  video, and starting or restarting the pipeline takes seconds. ALSA ends a
+ *  read that sees no period for 1.1 x the buffer with -EIO, so while no slot
+ *  arrives a running capture is given silence at the slot rate instead
+ *  (audio_fill_silence, M266): a capture opened on its own, or together with
+ *  the video, records silence until the card's audio starts.
  *
  *  On by default since M257 verified it on hardware; enable_audio=0 turns it
  *  off.
@@ -23,6 +27,10 @@
 #include "mz0380.h"
 
 #if IS_ENABLED(CONFIG_SND)
+
+#include <linux/hrtimer.h>
+#include <linux/ktime.h>
+#include <linux/version.h>
 
 #include <sound/core.h>
 #include <sound/initval.h>
@@ -46,7 +54,27 @@ struct mz0380_pcm {
 	unsigned int buffer_bytes;
 	unsigned int hw_ptr;		/* next byte ALSA will be given    */
 	unsigned int period_pos;	/* bytes since the last period      */
+	/*
+	 * Silence fill (M266): the timer ticks once per card slot, or per
+	 * period if that is shorter, while a capture runs. @filled_until is how far the ring's timeline reaches.
+	 * A slot from the card moves it to now and clears @filling; once it
+	 * lags more than MZ0380_PCM_GAP_SLOTS the timer sets @filling and
+	 * from then on tops the ring up with silence on every tick.
+	 */
+	struct hrtimer silence;
+	u64 slot_ns;			/* how long one 4 KiB slot plays   */
+	u64 tick_ns;
+	u32 bytes_per_sec;
+	u32 frame_bytes;
+	ktime_t filled_until;
+	bool filling;
 };
+
+/*
+ * The card's ring holds four slots (85 ms at 48 kHz stereo), so a gap of three
+ * means it has stopped sending rather than the drain worker running late.
+ */
+#define MZ0380_PCM_GAP_SLOTS	3
 
 /*
  * The ring is the card's private data, so it lives exactly as long as the
@@ -58,6 +86,96 @@ struct mz0380_pcm {
 static struct mz0380_pcm *to_pcm(struct snd_pcm_substream *ss)
 {
 	return ss->pcm->card->private_data;
+}
+
+/*
+ * Append @len bytes to the ring - zeros when @src is NULL - and say whether a
+ * period boundary was crossed. Called with pcm->lock held, on a running
+ * capture with its sizes and buffer in place.
+ */
+static bool mz0380_pcm_write_locked(struct mz0380_pcm *pcm,
+				    struct snd_pcm_substream *ss,
+				    const u8 *src, size_t len)
+{
+	u8 *dst = ss->runtime->dma_area;
+
+	while (len) {
+		size_t chunk = min_t(size_t, len,
+				     pcm->buffer_bytes - pcm->hw_ptr);
+
+		if (src) {
+			memcpy(dst + pcm->hw_ptr, src, chunk);
+			src += chunk;
+		} else {
+			memset(dst + pcm->hw_ptr, 0, chunk);	/* S16 silence */
+		}
+		len -= chunk;
+		pcm->hw_ptr = (pcm->hw_ptr + chunk) % pcm->buffer_bytes;
+		pcm->period_pos += chunk;
+	}
+	if (pcm->period_pos >= pcm->period_bytes) {
+		pcm->period_pos %= pcm->period_bytes;
+		return true;
+	}
+	return false;
+}
+
+static bool mz0380_pcm_ready_locked(struct mz0380_pcm *pcm,
+				    struct snd_pcm_substream *ss)
+{
+	return ss && pcm->running && pcm->buffer_bytes && pcm->period_bytes &&
+	       ss->runtime && ss->runtime->dma_area;
+}
+
+static enum hrtimer_restart mz0380_pcm_silence_tick(struct hrtimer *t)
+{
+	struct mz0380_pcm *pcm = container_of(t, struct mz0380_pcm, silence);
+	struct snd_pcm_substream *ss;
+	unsigned long flags;
+	bool elapsed = false;
+	ktime_t now = ktime_get();
+	s64 lag;
+
+	spin_lock_irqsave(&pcm->lock, flags);
+	ss = pcm->substream;
+	if (!pcm->running) {
+		spin_unlock_irqrestore(&pcm->lock, flags);
+		return HRTIMER_NORESTART;
+	}
+	lag = ktime_to_ns(ktime_sub(now, pcm->filled_until));
+	if (lag > (s64)(MZ0380_PCM_GAP_SLOTS * pcm->slot_ns))
+		pcm->filling = true;
+	if (pcm->filling && READ_ONCE(mz0380_audio_fill_silence) &&
+	    mz0380_pcm_ready_locked(pcm, ss) && lag > 0) {
+		/*
+		 * Fill from where the timeline ends up to now, so the capture
+		 * keeps its length across the gap. At most half the buffer at
+		 * once, so a small one cannot overrun: past that the timeline
+		 * restarts at now.
+		 */
+		u64 bytes = div_u64((u64)lag * pcm->bytes_per_sec, NSEC_PER_SEC);
+		u64 cap = pcm->buffer_bytes / 2;
+		bool resync = bytes > cap;
+
+		if (resync)
+			bytes = cap;
+		bytes -= bytes % pcm->frame_bytes;
+		if (bytes) {
+			elapsed = mz0380_pcm_write_locked(pcm, ss, NULL, bytes);
+			pcm->filled_until = resync ? now :
+				ktime_add_ns(pcm->filled_until,
+					     div_u64(bytes * NSEC_PER_SEC,
+						     pcm->bytes_per_sec));
+			if (pcm->dev)
+				pcm->dev->audio_alsa_silence_bytes += bytes;
+		}
+	}
+	spin_unlock_irqrestore(&pcm->lock, flags);
+
+	if (elapsed)
+		snd_pcm_period_elapsed(ss);
+	hrtimer_forward_now(t, ns_to_ktime(pcm->tick_ns));
+	return HRTIMER_RESTART;
 }
 
 static int mz0380_pcm_open(struct snd_pcm_substream *ss)
@@ -119,6 +237,8 @@ static int mz0380_pcm_close(struct snd_pcm_substream *ss)
 	if (pcm->dev)
 		pcm->dev->audio_alsa_closes++;
 	spin_unlock_irqrestore(&pcm->lock, flags);
+	/* No stream lock held here, so a tick in flight can finish. */
+	hrtimer_cancel(&pcm->silence);
 	return 0;
 }
 
@@ -137,12 +257,26 @@ static int mz0380_pcm_hw_params(struct snd_pcm_substream *ss,
 
 static int mz0380_pcm_prepare(struct snd_pcm_substream *ss)
 {
+	struct snd_pcm_runtime *rt = ss->runtime;
 	struct mz0380_pcm *pcm = to_pcm(ss);
 	unsigned long flags;
+
+	/*
+	 * A stopped capture's timer ends itself on its next tick; wait for it
+	 * here, where no stream lock is held, before the next start.
+	 */
+	hrtimer_cancel(&pcm->silence);
 
 	spin_lock_irqsave(&pcm->lock, flags);
 	pcm->hw_ptr = 0;
 	pcm->period_pos = 0;
+	pcm->frame_bytes = frames_to_bytes(rt, 1);
+	pcm->bytes_per_sec = pcm->frame_bytes * rt->rate;
+	pcm->slot_ns = div_u64((u64)MZ0380_AUDIO_SLOT_SIZE * NSEC_PER_SEC,
+			       pcm->bytes_per_sec);
+	pcm->tick_ns = min_t(u64, pcm->slot_ns,
+			     div_u64((u64)pcm->period_bytes * NSEC_PER_SEC,
+				     pcm->bytes_per_sec));
 	if (pcm->dev)
 		pcm->dev->audio_alsa_prepares++;
 	spin_unlock_irqrestore(&pcm->lock, flags);
@@ -159,17 +293,28 @@ static int mz0380_pcm_trigger(struct snd_pcm_substream *ss, int cmd)
 	case SNDRV_PCM_TRIGGER_RESUME:
 		spin_lock(&pcm->lock);
 		pcm->running = true;
+		pcm->filling = false;
+		pcm->filled_until = ktime_get();
 		if (pcm->dev)
 			pcm->dev->audio_alsa_starts++;
 		spin_unlock(&pcm->lock);
+		if (pcm->tick_ns)
+			hrtimer_start(&pcm->silence, ns_to_ktime(pcm->tick_ns),
+				      HRTIMER_MODE_REL);
 		return 0;
 	case SNDRV_PCM_TRIGGER_STOP:
 	case SNDRV_PCM_TRIGGER_SUSPEND:
+		/*
+		 * The stream lock is held, and a tick takes it in
+		 * snd_pcm_period_elapsed(), so do not wait for one here:
+		 * clearing running makes the next tick its last.
+		 */
 		spin_lock(&pcm->lock);
 		pcm->running = false;
 		if (pcm->dev)
 			pcm->dev->audio_alsa_stops++;
 		spin_unlock(&pcm->lock);
+		hrtimer_try_to_cancel(&pcm->silence);
 		return 0;
 	}
 	return -EINVAL;
@@ -202,9 +347,7 @@ void mz0380_audio_push(struct mz0380_dev *dev, const void *data, size_t len)
 	struct mz0380_pcm *pcm = READ_ONCE(dev->snd_pcm);
 	struct snd_pcm_substream *ss;
 	unsigned long flags;
-	bool elapsed = false;
-	const u8 *src = data;
-	u8 *dst;
+	bool elapsed;
 
 	if (!pcm) {
 		dev->audio_alsa_bails++;
@@ -214,8 +357,7 @@ void mz0380_audio_push(struct mz0380_dev *dev, const void *data, size_t len)
 
 	spin_lock_irqsave(&pcm->lock, flags);
 	ss = pcm->substream;
-	if (!ss || !pcm->running || !pcm->buffer_bytes || !pcm->period_bytes ||
-	    !ss->runtime || !ss->runtime->dma_area) {
+	if (!mz0380_pcm_ready_locked(pcm, ss)) {
 		dev->audio_alsa_bails++;
 		if (!ss)
 			dev->audio_alsa_bail_closed++;
@@ -229,21 +371,10 @@ void mz0380_audio_push(struct mz0380_dev *dev, const void *data, size_t len)
 		return;
 	}
 	dev->audio_alsa_bytes += len;
-	dst = ss->runtime->dma_area;
-	while (len) {
-		size_t chunk = min_t(size_t, len,
-				     pcm->buffer_bytes - pcm->hw_ptr);
-
-		memcpy(dst + pcm->hw_ptr, src, chunk);
-		src += chunk;
-		len -= chunk;
-		pcm->hw_ptr = (pcm->hw_ptr + chunk) % pcm->buffer_bytes;
-		pcm->period_pos += chunk;
-	}
-	if (pcm->period_pos >= pcm->period_bytes) {
-		pcm->period_pos %= pcm->period_bytes;
-		elapsed = true;
-	}
+	elapsed = mz0380_pcm_write_locked(pcm, ss, data, len);
+	/* The card's audio is current up to now; the timer stands down. */
+	pcm->filled_until = ktime_get();
+	pcm->filling = false;
 	spin_unlock_irqrestore(&pcm->lock, flags);
 
 	if (elapsed) {
@@ -274,6 +405,13 @@ int mz0380_audio_register(struct mz0380_dev *dev)
 	pcm->card = card;
 	pcm->dev = dev;
 	spin_lock_init(&pcm->lock);
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
+	hrtimer_setup(&pcm->silence, mz0380_pcm_silence_tick, CLOCK_MONOTONIC,
+		      HRTIMER_MODE_REL);
+#else
+	hrtimer_init(&pcm->silence, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	pcm->silence.function = mz0380_pcm_silence_tick;
+#endif
 
 	strscpy(card->driver, "mz0380", sizeof(card->driver));
 	strscpy(card->shortname, "HD60 Pro HDMI", sizeof(card->shortname));

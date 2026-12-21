@@ -397,6 +397,7 @@ struct mz0380_dev {
 	u32 audio_alsa_closes;
 	u64 audio_alsa_bail_closed;
 	u64 audio_alsa_bail_idle;
+	u64 audio_alsa_silence_bytes;
 };
 
 /* ---- module parameters (mz0380-params.c) ------------------------------- */
@@ -430,6 +431,7 @@ extern unsigned int mz0380_setvic_timeout_ms;
 extern bool mz0380_card_splash;
 extern bool mz0380_force_start;
 extern bool mz0380_aic_every_frame;
+extern bool mz0380_audio_fill_silence;
 extern unsigned int mz0380_aic_channels;
 extern unsigned int mz0380_aic_bits;
 extern unsigned int mz0380_aic_freq;

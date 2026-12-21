@@ -156,8 +156,9 @@ static void mz0380_state_audio(struct seq_file *m, struct mz0380_dev *dev)
 		   (unsigned long long)dev->audio_fifo_drops,
 		   dev->audio_max_extent, dev->audio_slots_seen,
 		   dev->audio_last_event, dev->audio_last_token);
-	seq_printf(m, "  audio alsa : %llu bytes delivered, %llu periods, %llu pushes refused (why 0x%x: 1 no ring, 2 not open, 4 not running, 8 no sizes, 16 no buffer); audio for %llu ms (M246)\n",
+	seq_printf(m, "  audio alsa : %llu bytes delivered + %llu of silence fill (M266), %llu periods, %llu pushes refused (why 0x%x: 1 no ring, 2 not open, 4 not running, 8 no sizes, 16 no buffer); audio for %llu ms (M246)\n",
 		   (unsigned long long)dev->audio_alsa_bytes,
+		   (unsigned long long)dev->audio_alsa_silence_bytes,
 		   (unsigned long long)dev->audio_alsa_periods,
 		   (unsigned long long)dev->audio_alsa_bails,
 		   dev->audio_alsa_bail_why,

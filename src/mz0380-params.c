@@ -73,6 +73,15 @@ MODULE_PARM_DESC(enable_audio,
 		 "register an ALSA capture device for HDMI audio (default 1; 0 = video only)");
 
 /*
+ * M266: the card sends no audio while its pipeline starts or restarts (seconds),
+ * and ALSA fails a read that waits longer than 1.1 x the buffer with -EIO.
+ */
+bool mz0380_audio_fill_silence = true;
+module_param_named(audio_fill_silence, mz0380_audio_fill_silence, bool, 0644);
+MODULE_PARM_DESC(audio_fill_silence,
+		 "give a running audio capture silence while the card sends none (default 1; 0 = the capture fails with EIO when no audio arrives)");
+
+/*
  * SET_AIC_PARAMS (op 0x2a). An encoder restart - a format switch, a mode_follow
  * restart - ends the card's audio capture, and only SET_AIC starts it again,
  * so it goes out at every pipeline start, as Windows sends it (M266).
