@@ -88,6 +88,19 @@ module_param_named(video_channel, mz0380_video_channel, uint, 0444);
 MODULE_PARM_DESC(video_channel,
 		 "HDMI input to stream on 4-channel boards: 0-3 (default 0). Must be 0 on 1-channel boards");
 
+
+/*
+ * SET_VIC is acked by the tinyvenc the card forks for it, once that process has
+ * started. Windows (mz0380.x64.sys 1.1.0.190) waits 5 s for it and carries on
+ * after a timeout; the MZ0381 firmware 11.11 build of tinyvenc7 links its own
+ * DMA engine and memory manager and starts slower than the 2 s this driver
+ * used to allow, so the old timeout tore down every start (M265).
+ */
+unsigned int mz0380_setvic_timeout_ms = 10000;
+module_param_named(setvic_timeout_ms, mz0380_setvic_timeout_ms, uint, 0644);
+MODULE_PARM_DESC(setvic_timeout_ms,
+		 "how long to wait for the card's encoder to acknowledge SET_VIC, in ms (default 10000; Windows waits 5000)");
+
 unsigned int mz0380_aic_bits = 16;
 module_param_named(aic_bits, mz0380_aic_bits, uint, 0644);
 MODULE_PARM_DESC(aic_bits, "SET_AIC sample width in bits (default 16)");

@@ -424,6 +424,7 @@ enum mz0380_fault_inject {
 extern unsigned int mz0380_fault_inject;
 extern unsigned int mz0380_mode_follow;
 extern unsigned int mz0380_video_channel;
+extern unsigned int mz0380_setvic_timeout_ms;
 extern bool mz0380_aic_every_frame;
 extern unsigned int mz0380_aic_channels;
 extern unsigned int mz0380_aic_bits;

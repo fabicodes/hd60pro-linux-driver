@@ -28,6 +28,8 @@
 #define MZ0380_ENC_QUALITY		24
 #define MZ0380_ENC_SUB_GOP		30
 #define MZ0380_ENC_SUB_BITRATE		4000000
+#define MZ0380_ENC_QP_MIN		5
+#define MZ0380_ENC_QP_MAX		51
 #define MZ0380_ENC_SAFE_FPS		60
 #define MZ0380_ENC_SAFE_GOP		60
 #define MZ0380_ENC_SAFE_BITRATE		(4 * 1024 * 1024)
@@ -80,9 +82,17 @@ static int mz0380_stream_configure_encoder(struct mz0380_dev *dev, u32 fps,
 
 	enc[0] = MZ0380_ENC_MASK;
 	enc[1] = (gop << 24) | (fps << 16) | ((sub ? 1u : 0u) << 8);
-	enc[2] = MZ0380_ENC_QUALITY;
+	/*
+	 * M265: the three fields below are what mz0380.x64.sys 1.1.0.190 sends
+	 * (FUN_0009d530) and what a 0371 Windows trace shows: byte 15 = 1,
+	 * byte 23 = 7, and the QP range in the last word (BAR0+0x2c). The
+	 * MZ0380 fw 01.11 encoder ignored the zeros this driver used to send;
+	 * the MZ0381 fw 11.11 one never answers such a SET_ENC.
+	 */
+	enc[2] = MZ0380_ENC_QUALITY | 1u << 24;
 	enc[3] = bitrate;
-	enc[4] = skip;		/* avg (byte 21) stays 0 */
+	enc[4] = skip | 7u << 24;	/* avg (byte 21), entropy (22) stay 0 */
+	enc[9] = MZ0380_ENC_QP_MIN << 16 | MZ0380_ENC_QP_MAX;
 
 	/* Match Windows' EVENT-wait path; timeout 0 would permit mailbox reuse. */
 	return mz0380_send_command(dev, MZ0380_CMD_SET_ENC_PARAMS, enc,
@@ -200,8 +210,23 @@ static int mz0380_stream_set_vic(struct mz0380_dev *dev, u32 fps,
 		dev_warn(&dev->pci->dev,
 			 "%u encoder spawns since load - the card has wedged in the 8-18 range before (recovery is a mains-off cold boot). The budget is per POWER CYCLE: scripts/mz0380-spawns.sh has the running total\n",
 			 dev->encoder_spawns);
-	return mz0380_send_command(dev, MZ0380_CMD_SET_VIC_PARAMS, params,
-				   ARRAY_SIZE(params), NULL, 2000);
+	{
+		ktime_t t0 = ktime_get();
+		u32 status = 0;
+		int ret;
+
+		ret = mz0380_send_command(dev, MZ0380_CMD_SET_VIC_PARAMS, params,
+					  ARRAY_SIZE(params), &status,
+					  max(mz0380_setvic_timeout_ms, 1000U));
+		dev_info(&dev->pci->dev,
+			 "SET_VIC #%u (fw=%u vi=%u %ux%u@%u in %ux%u): %s after %lld ms (status %08x)\n",
+			 dev->encoder_spawns, MZ0380_VIC_FW_TINYVENC7,
+			 interlaced ? MZ0380_VIC_IN_BT1120I : MZ0380_VIC_IN_BT1120P,
+			 dev->capture.width, dev->capture.height, fps, in_w, in_h,
+			 ret ? "NO ACK" : "acked",
+			 ktime_ms_delta(ktime_get(), t0), status);
+		return ret;
+	}
 }
 
 /* SET_ENC main + sub, then SET_PREVIEW: the Windows tail, which is the kick. */
