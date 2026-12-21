@@ -117,6 +117,16 @@ MODULE_PARM_DESC(setvic_timeout_ms,
 		 "how long to wait for the card's encoder to acknowledge SET_VIC, in ms (default 10000; Windows waits 5000)");
 
 /*
+ * M268: after the card's first SET_VIC since power-up (acked in ~2.3 s rather
+ * than ~0.5 s) its encoder drops a SET_ENC sent within ~0.8 s, and the start
+ * fails. Wait this long before SET_ENC after such a slow ack.
+ */
+unsigned int mz0380_cold_settle_ms = 3000;
+module_param_named(cold_settle_ms, mz0380_cold_settle_ms, uint, 0644);
+MODULE_PARM_DESC(cold_settle_ms,
+		 "wait before SET_ENC after the card's first encoder start since power-up, in ms (default 3000; 0 = none, which can fail that start)");
+
+/*
  * M265: arm the card's own no-signal splash thread
  * (SET_PREVIEW_PARAMS byte 14 fake_frame_off = 0, what Windows sends). A
  * diagnostic: splash frames arriving prove the encoder -> DMA -> EVENT path

@@ -428,6 +428,7 @@ extern unsigned int mz0380_fault_inject;
 extern unsigned int mz0380_mode_follow;
 extern unsigned int mz0380_video_channel;
 extern unsigned int mz0380_setvic_timeout_ms;
+extern unsigned int mz0380_cold_settle_ms;
 extern bool mz0380_card_splash;
 extern bool mz0380_force_start;
 extern bool mz0380_aic_every_frame;

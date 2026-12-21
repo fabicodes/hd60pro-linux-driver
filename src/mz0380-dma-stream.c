@@ -41,6 +41,8 @@
 
 /* M82: Windows waits ~1.9 s between its pre-STOP and the next SET_VIC. */
 #define MZ0380_STOP_SETTLE_MS		1900
+/* M268: a SET_VIC ack slower than this is the card's first since power-up. */
+#define MZ0380_SETVIC_COLD_MS		1500
 /*
  * M139: seeded into BAR0 0x40..0x4c before START. Load-bearing since: the 0x5
  * nibble makes an early BAR0+0x44 read name no valid window-1 slot.
@@ -185,7 +187,7 @@ static void mz0380_stream_aic_off(struct mz0380_dev *dev)
  *   [34]=frame interrupt enable [36..39]=no-signal colour
  */
 static int mz0380_stream_set_vic(struct mz0380_dev *dev, u32 fps,
-				 u32 in_w, u32 in_h)
+				 u32 in_w, u32 in_h, unsigned int *ack_ms)
 {
 	bool interlaced = dev->capture.source_interlaced;
 	u32 params[9] = { 0 };
@@ -225,21 +227,36 @@ static int mz0380_stream_set_vic(struct mz0380_dev *dev, u32 fps,
 		ret = mz0380_send_command(dev, MZ0380_CMD_SET_VIC_PARAMS, params,
 					  ARRAY_SIZE(params), &status,
 					  max(mz0380_setvic_timeout_ms, 1000U));
+		*ack_ms = ktime_ms_delta(ktime_get(), t0);
 		dev_info(&dev->pci->dev,
-			 "SET_VIC #%u (fw=%u vi=%u %ux%u@%u in %ux%u): %s after %lld ms (status %08x)\n",
+			 "SET_VIC #%u (fw=%u vi=%u %ux%u@%u in %ux%u): %s after %u ms (status %08x)\n",
 			 dev->encoder_spawns, MZ0380_VIC_FW_TINYVENC7,
 			 interlaced ? MZ0380_VIC_IN_BT1120I : MZ0380_VIC_IN_BT1120P,
 			 dev->capture.width, dev->capture.height, fps, in_w, in_h,
-			 ret ? "NO ACK" : "acked",
-			 ktime_ms_delta(ktime_get(), t0), status);
+			 ret ? "NO ACK" : "acked", *ack_ms, status);
 		return ret;
 	}
 }
 
 /* SET_ENC main + sub, then SET_PREVIEW: the Windows tail, which is the kick. */
-static int mz0380_stream_encoder_tail(struct mz0380_dev *dev, u32 fps)
+static int mz0380_stream_encoder_tail(struct mz0380_dev *dev, u32 fps,
+				      unsigned int vic_ack_ms)
 {
 	int ret;
+
+	/*
+	 * M268: the first SET_VIC after the card powers up is acked after
+	 * ~2.3 s instead of ~0.5 s, and the encoder it started is not ready for
+	 * SET_ENC yet: sent 0.70 and 0.75 s after the ack, SET_ENC was never
+	 * answered (not in 30 s either) and the start failed with -ETIMEDOUT;
+	 * sent 0.85 and 6.2 s after, it was answered in 8 ms. Wait first.
+	 */
+	if (vic_ack_ms > MZ0380_SETVIC_COLD_MS && mz0380_cold_settle_ms) {
+		dev_info(&dev->pci->dev,
+			 "SET_VIC took %u ms, the card's first encoder start since power-up: waiting %u ms before SET_ENC (M268)\n",
+			 vic_ack_ms, mz0380_cold_settle_ms);
+		msleep(mz0380_cold_settle_ms);
+	}
 
 	ret = mz0380_stream_configure_encoder(dev, fps, false);
 	if (!ret)
@@ -291,6 +308,7 @@ int mz0380_dma_start(struct mz0380_dev *dev)
 		  mz0380_source_fps(&dev->detected_timings) ?: 60;
 	bool aic_newly_armed = false;
 	bool vic_fired = false;
+	unsigned int vic_ack_ms = 0;
 	int ret;
 
 	if (!dev->dma_armed)
@@ -312,7 +330,7 @@ int mz0380_dma_start(struct mz0380_dev *dev)
 		goto err_buffers;
 
 	vic_fired = true;
-	ret = mz0380_stream_set_vic(dev, fps, in_w, in_h);
+	ret = mz0380_stream_set_vic(dev, fps, in_w, in_h, &vic_ack_ms);
 	if (ret)
 		goto err;
 
@@ -356,7 +374,7 @@ int mz0380_dma_start(struct mz0380_dev *dev)
 	mz0380_mst3367_output_diag(dev, "before START");
 	mz0380_mst3367_apply_csc_mode(dev);
 
-	ret = mz0380_stream_encoder_tail(dev, fps);
+	ret = mz0380_stream_encoder_tail(dev, fps, vic_ack_ms);
 	if (ret)
 		goto err;
 
