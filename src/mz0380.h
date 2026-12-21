@@ -43,6 +43,7 @@
 #define MZ0380_BOARD_UNKNOWN		0
 #define MZ0380_BOARD_ELGATO_HD60_PRO	1
 #define MZ0380_BOARD_ELGATO_HD60_PRO_REV3 2
+#define MZ0380_BOARD_YUAN_MZ0381_4CH 3
 
 /* V4L2 encoder controls. Defaults are the Windows main-stream values. */
 #define MZ0380_MIN_BITRATE		(256 * 1024)
@@ -93,6 +94,7 @@ struct mz0380_dev;
 
 struct mz0380_board {
 	const char *name;
+	unsigned int video_channels;	/* HDMI inputs this board exposes */
 };
 
 struct mz0380_subid {
@@ -178,6 +180,7 @@ struct mz0380_dev {
 	char name[32];
 	unsigned int nr;
 	unsigned int board;
+	unsigned int video_channel;	/* selected HDMI input (0-based) */
 	void __iomem *lmmio[MZ0380_MAX_MAPS];
 	u8 __iomem *bmmio[MZ0380_MAX_MAPS];
 	int bar_nr[MZ0380_MAX_MAPS];
@@ -419,6 +422,7 @@ enum mz0380_fault_inject {
 };
 extern unsigned int mz0380_fault_inject;
 extern unsigned int mz0380_mode_follow;
+extern unsigned int mz0380_video_channel;
 extern bool mz0380_aic_every_frame;
 extern unsigned int mz0380_aic_channels;
 extern unsigned int mz0380_aic_bits;
