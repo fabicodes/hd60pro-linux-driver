@@ -426,7 +426,8 @@ static const struct pci_device_id mz0380_pci_tbl[] = {
 	{ .vendor = 0x12ab, .device = 0x0381,
 	  .subvendor = 0x1cfa, .subdevice = 0x0010 },
 	/* Any other 0381: YUAN MZ0381 4-ch (subsystems unknown) */
-	{ .vendor = 0x12ab, .device = 0x0381 },
+	{ .vendor = 0x12ab, .device = 0x0381,
+	  .subvendor = PCI_ANY_ID, .subdevice = PCI_ANY_ID },
 	/* Prototype                               12ab:05cf */
 	{ .vendor = 0x12ab, .device = 0x0380,
 	  .subvendor = 0x12ab, .subdevice = 0x05cf },

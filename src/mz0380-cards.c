@@ -47,6 +47,10 @@ const struct mz0380_subid mz0380_subids[] = {
 	/* Rev. 3 - device id 0x0381, different firmware blob */
 	{ .subvendor = 0x1cfa, .subdevice = 0x0010,
 	  .card = MZ0380_BOARD_ELGATO_HD60_PRO_REV3 },
+	/* YUAN MZ0381 4-ch HDMI: the subsystem is the card-side
+	   product register 0x12ABB5CF (written by U-Boot) seen byte-swapped */
+	{ .subvendor = 0xb5cf, .subdevice = 0x12ab,
+	  .card = MZ0380_BOARD_YUAN_MZ0381_4CH },
 	/* Prototype */
 	{ .subvendor = 0x12ab, .subdevice = 0x05cf,
 	  .card = MZ0380_BOARD_ELGATO_HD60_PRO },
