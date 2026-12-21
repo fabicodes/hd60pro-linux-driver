@@ -404,6 +404,7 @@ extern bool mz0380_enable_audio;
 extern bool mz0380_raw_deliver;
 extern bool mz0380_persistent_h264;
 extern bool mz0380_stream_without_signal;
+extern bool mz0380_force_rx_reset;
 extern bool mz0380_raw_full_range;
 extern unsigned int mz0380_h264_frame_divisor;
 extern unsigned int mz0380_post_skip;

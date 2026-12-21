@@ -274,6 +274,7 @@ None are needed. `modinfo mz0380` lists them all; the ones worth knowing:
 | `raw_deliver` | 1 | startup format for applications that never choose one: 1 = YU12, 0 = H.264 |
 | `persistent_h264` | 1 | keep the encoder running between captures - leave on |
 | `stream_without_signal` | 1 | allow a capture to start with no source (shows NO SIGNAL) |
+| `force_rx_reset` | 0 | cold MST3367 bring-up at load even when the receiver still matches a committed one - clears a stale or phantom lock left by the card's own userspace |
 | `mode_follow` | 4 | automatic encoder restarts per load when the source changes frame rate; 0 = leave it to the application |
 | `h264_frame_divisor` | 0 | 0 = encode every frame; 2 = every second frame |
 | `post_skip` | 0 | uncompressed decimation: deliver one in `post_skip+1` frames |

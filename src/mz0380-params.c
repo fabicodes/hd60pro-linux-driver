@@ -31,6 +31,11 @@ module_param_named(stream_without_signal, mz0380_stream_without_signal, bool, 06
 MODULE_PARM_DESC(stream_without_signal,
 		 "let capture start with no HDMI source and show a NO SIGNAL picture until one appears (default 1). 0 makes STREAMON fail instead");
 
+bool mz0380_force_rx_reset = false;
+module_param_named(force_rx_reset, mz0380_force_rx_reset, bool, 0444);
+MODULE_PARM_DESC(force_rx_reset,
+		 "run a cold MST3367 bring-up at load even when the receiver's registers still match a committed bring-up (default 0). Use when the card-side state is stale - e.g. a phantom lock left behind by the card's own userspace");
+
 unsigned int mz0380_h264_frame_divisor;
 module_param_named(h264_frame_divisor, mz0380_h264_frame_divisor, uint, 0444);
 MODULE_PARM_DESC(h264_frame_divisor,

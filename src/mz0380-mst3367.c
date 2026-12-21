@@ -771,7 +771,7 @@ int mz0380_mst3367_bringup(struct mz0380_dev *dev)
 	dev->signal_locked = false;
 	dev->mst_committed_valid = false;
 
-	ret = mst3367_holds_bringup(dev);
+	ret = mz0380_force_rx_reset ? 0 : mst3367_holds_bringup(dev);
 	if (ret > 0) {
 		dev_info(&dev->pci->dev,
 			 "HDMI receiver kept from the previous load (no reset, no hotplug)\n");
