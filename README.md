@@ -189,6 +189,15 @@ or take the card's own H.264 stream without re-encoding:
 ffmpeg -f v4l2 -input_format h264 -i "$NODE" -c copy out.mkv
 ```
 
+The card's HDMI audio is a separate ALSA device (card `mz0380`, 48 kHz
+stereo - find its number with `arecord -l`). Audio only flows while a video
+capture runs, so record both together:
+
+```bash
+ffmpeg -f v4l2 -input_format h264 -i "$NODE" -f alsa -i hw:1,0 \
+       -map 0:v -map 1:a -c copy out.mkv
+```
+
 **Browsers and conferencing apps** (Chrome, Firefox, Discord, ...) should list
 the card as a camera and use the uncompressed formats (not yet tested here).
 
@@ -269,11 +278,24 @@ None are needed. `modinfo mz0380` lists them all; the ones worth knowing:
 | `h264_frame_divisor` | 0 | 0 = encode every frame; 2 = every second frame |
 | `post_skip` | 0 | uncompressed decimation: deliver one in `post_skip+1` frames |
 | `raw_full_range` | 0 | label uncompressed formats full-range (0-255) |
-| `dma_iova_base` | 0x100000000 | where the 4 GiB-aligned DMA windows go, if that range is taken |
+| `dma_iova_base` | 0x100000000 | where the 4 GiB-aligned DMA windows go, if that range is taken; each bound endpoint owns its own 20-window block |
 | `enable_audio` | 1 | register the HDMI audio capture device; 0 = video only |
 | `enable_video` | 1 | 0 brings the card up without a video node |
+| `video_channel` | 0 | which HDMI input streams on 4-ch boards (YUAN MZ0381: 0-3) |
 
 Set them in `/etc/modprobe.d/mz0380.conf` (installed with commented examples).
+
+**YUAN MZ0381 (4-ch HDMI)**: Rev.3 silicon (`12ab:0381`) with
+subsystem `b5cf:12ab` - the card-side product register `0x12ABB5CF` (SoC
+`0x8200002C`, written by U-Boot) seen byte-swapped - now in the subsystem
+table; any other `0381` still falls back to the MZ0381 profile. The card
+presents up to four PCIe endpoints behind an on-card PCIe switch; every
+endpoint that binds gets its own `/dev/videoN` node, ALSA card and
+4 GiB-aligned DMA window block, so all four come up at once. `video_channel=`
+(0-3, default 0) selects the HDMI input the endpoints request; it is read
+at load, so switching inputs means `sudo modprobe -r mz0380 && sudo modprobe
+mz0380 video_channel=N`. Force the board with `card=` (3 = MZ0381, 2 = Elgato
+Rev.3).
 
 ## Troubleshooting
 
@@ -370,6 +392,7 @@ The PCI function must be vendor/device `12ab:0380` or `12ab:0381` with one of:
 | `1cfa:0006` | HD60 Pro Rev. 1 + Ryzen fix (the development card) |
 | `1cfa:0010` | HD60 Pro Rev. 3 (`DEV_0381`, untested) |
 | `12ab:05cf` | HD60 Pro prototype |
+| `b5cf:12ab` | YUAN MZ0381 4-ch HDMI (verified on hardware) |
 
 ```bash
 lspci -nn -d 12ab:
