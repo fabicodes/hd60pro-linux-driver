@@ -16401,3 +16401,55 @@ one step:
   `i2cscan` (op 0x1a over chips 0x02-0xfe; a NAK reads back 0x00). On the
   MZ0381 the bus holds only 0x30 (TLV320 codec), 0x9c (MST3367) and 0xa4
   (ID EEPROM, `12 ab ff ...`); the GPIO word at power-up is `0x7e38`.
+
+## M266 (hardware, 2026-12-21): raw at 60 fps, audio across encoder restarts, no EIO at capture start
+
+Found while comparing this driver with FlapjackRetro/elgato-hd60pro-linux on
+the MZ0381 (port 4, 1080p60 source with HDMI audio). Three defects, all fixed:
+
+1. **Raw 1080p60 ran at ~50 fps** (499 frames in 10 s). SET_VIC byte 28
+   (`bitstream_num`) was 1 for every stream, so the card encoded H.264 next to
+   the preview, and that bitstream DMA shares each chip's Gen1 x1 link with
+   187 MB/s of preview. M22's "must be >= 1" holds for H.264 (with 0 the card
+   emits no bitstream); a raw stream needs none. FlapjackRetro sends 0 by
+   default and documents 1 as "limits capture to ~55 fps on a Gen1 x1 link".
+   Now byte 28 is 0 for raw and 1 for H.264. Raw: 600/598 frames in 10 s; the
+   frame events still arrive (they come from the preview, not the encoder), so
+   the M231 liveness stamp and the drop counters behave as before. A format
+   switch already restarts the encoder (`pipeline_raw`), so the persistent
+   pipeline never runs H.264 on a bitstream-less encoder.
+2. **Audio was lost at every encoder restart.** SET_AIC (op 0x2a) went out only
+   on the first pipeline start after load (`aic_armed`). The restart's STOP
+   ends the card's audio capture and nothing started it again: after a
+   H.264 -> raw switch, 0 audio events. Windows sends SET_AIC from its
+   stream-start routine (FUN_0009d530), FlapjackRetro on every start.
+   `aic_every_frame` now defaults to 1. Ten restarts under one running
+   `arecord`: the music returned after every one with the same level and
+   character (diff/sig 0.25-0.31, no flat runs), so the M246 worry about
+   SET_AIC piling up competing capture apps did not show.
+3. **An audio capture opened with, or across a restart of, the video failed
+   with EIO** ("pcm_read: read error: Input/output error" after 0.82 s). ALSA
+   ends a read that sees no period for max(100 ms, 1.1 x buffer); starting the
+   pipeline (STOP, settle, SET_VIC, SET_ENC, POST_PROC, START, SET_AIC) takes
+   ~3.3 s from cold and ~4.3 s for a restart. mz0380-audio.c now runs an
+   hrtimer per running capture, ticking once per 4 KiB slot (21.3 ms at
+   48 kHz stereo) or per period if shorter: once no slot has arrived for
+   three slots it fills the ring with silence up to now, at most half a buffer
+   at a time, and stands down at the next slot from the card
+   (`audio_fill_silence`, default 1; proc `audio alsa` counts the fill).
+   The timeline keeps its length: a 75 s `arecord` across ten restarts is
+   75.00 s, with ten ~4.3 s silent gaps. Silence runs at real time (10 s took
+   10.03 s with a 500 ms buffer, 10.13 s with 20 ms). STOP runs under the
+   stream lock that a tick takes in `snd_pcm_period_elapsed()`, so it only
+   clears `running` and try-cancels; prepare and close cancel synchronously.
+
+Hardware checks on the final build (kernel 7.0.0-30):
+
+| Test | Result |
+|---|---|
+| raw / H.264 / raw, 10 s each | 600 / 601 / 598 frames |
+| 4 ports raw + `arecord` on all four ALSA cards, all started together, 60 s | live port 3597 frames, 0 dropped; idle ports 120 (NO SIGNAL); all four recordings 60 s, rc 0; live one 3.26 s silence then 56.74 s of the source, 113.2 BPM, no flat runs |
+| one `ffmpeg` H.264 + ALSA into mkv right after load, 20 s | 1201 frames, 20.00 s audio, no silent window |
+| `arecord` with 20/40/500 ms buffers, no source | rc 0, full length |
+| 30 x two cards start/stop/close at once; 25 x kill -9 at random points | 0 failures, no kernel warnings |
+| `rmmod` with a capture open | refused ("in use") |

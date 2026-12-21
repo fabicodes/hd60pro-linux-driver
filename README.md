@@ -191,7 +191,9 @@ ffmpeg -f v4l2 -input_format h264 -i "$NODE" -c copy out.mkv
 
 The card's HDMI audio is a separate ALSA device (card `mz0380`, 48 kHz
 stereo - find its number with `arecord -l`). Audio only flows while a video
-capture runs, so record both together:
+capture runs, so record both together. While the card sends none - no video
+capture yet, or the encoder restarting for a new format or source mode - an
+audio capture is given silence, so it keeps running and keeps its length:
 
 ```bash
 ffmpeg -f v4l2 -input_format h264 -i "$NODE" -f alsa -i hw:1,0 \
@@ -281,6 +283,8 @@ None are needed. `modinfo mz0380` lists them all; the ones worth knowing:
 | `raw_full_range` | 0 | label uncompressed formats full-range (0-255) |
 | `dma_iova_base` | 0x100000000 | where the 4 GiB-aligned DMA windows go, if that range is taken; each bound endpoint owns its own 20-window block |
 | `enable_audio` | 1 | register the HDMI audio capture device; 0 = video only |
+| `audio_fill_silence` | 1 | give a running audio capture silence while the card sends none; 0 = the capture fails with an I/O error after about 1.1 x its buffer |
+| `aic_every_frame` | 1 | start the card's audio capture at every encoder start; 0 = only the first after load, which loses audio at the first restart |
 | `enable_video` | 1 | 0 brings the card up without a video node |
 | `video_channel` | 0 | VIC input channel; every supported board has one per PCIe function, so leave it 0 |
 | `setvic_timeout_ms` | 10000 | how long to wait for the card to start its encoder (a card's first start after power-up takes ~2.3 s) |
@@ -364,7 +368,7 @@ tests, loads and inspects the module from the tree, and keeps the spawn tally.
 | File | |
 |---|---|
 | `NEXT_SESSION_START.md` | the current state of the work and what is next |
-| `RE_FINDINGS.md` | the reverse-engineering record, milestone by milestone (M1-M265); code comments cite it as `Mnnn` |
+| `RE_FINDINGS.md` | the reverse-engineering record, milestone by milestone (M1-M266); code comments cite it as `Mnnn` |
 | `docs/history/` | superseded plans and handoffs, kept for their reasoning |
 | `docs/history/pre-m247/` | the diagnostics code and experiment scripts M247 removed from the driver - a record, never built |
 | `scripts/` | hardware tests (`mz0380-m*-*.sh`), the spawn tally, frame analysis, RE tooling |
