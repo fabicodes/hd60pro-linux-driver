@@ -82,11 +82,14 @@ unsigned int mz0380_aic_channels = 2;
 module_param_named(aic_channels, mz0380_aic_channels, uint, 0644);
 MODULE_PARM_DESC(aic_channels, "SET_AIC channel count (default 2)");
 
-/* Which HDMI input streams on multi-input boards (YUAN MZ0381). */
+/*
+ * VIC input channel. Every supported board has one per PCIe function (the
+ * 4-port MZ0381 is four functions), so only 0 is accepted today.
+ */
 unsigned int mz0380_video_channel;
 module_param_named(video_channel, mz0380_video_channel, uint, 0444);
 MODULE_PARM_DESC(video_channel,
-		 "HDMI input to stream on 4-channel boards: 0-3 (default 0). Must be 0 on 1-channel boards");
+		 "VIC input channel (default 0). Every supported board has one per PCIe function; each MZ0381 HDMI port is its own device");
 
 /*
  * SET_VIC is acked by the tinyvenc the card forks for it, once that process has

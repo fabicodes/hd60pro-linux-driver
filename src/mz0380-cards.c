@@ -27,9 +27,15 @@ const struct mz0380_board mz0380_boards[] = {
 		.name = "Elgato Game Capture HD60 Pro (Rev.3)",
 		.video_channels = 1,
 	},
+	/*
+	 * Four HDMI inputs, but as four PCIe functions: each one is its own
+	 * SoC with its own MST3367, and it binds as a device of its own here
+	 * (M260, M265). Each function's input is VIC channel 0, which is also what
+	 * Windows sends (FUN_00031120).
+	 */
 	[MZ0380_BOARD_YUAN_MZ0381_4CH] = {
-		.name = "YUAN MZ0381 (4-ch HDMI)",
-		.video_channels = 4,
+		.name = "YUAN MZ0381 (4-port HDMI)",
+		.video_channels = 1,
 	},
 };
 const unsigned int mz0380_bcount = ARRAY_SIZE(mz0380_boards);
@@ -47,7 +53,7 @@ const struct mz0380_subid mz0380_subids[] = {
 	/* Rev. 3 - device id 0x0381, different firmware blob */
 	{ .subvendor = 0x1cfa, .subdevice = 0x0010,
 	  .card = MZ0380_BOARD_ELGATO_HD60_PRO_REV3 },
-	/* YUAN MZ0381 4-ch HDMI: the subsystem is the card-side
+	/* YUAN MZ0381 4-port HDMI: the subsystem is the card-side
 	   product register 0x12ABB5CF (written by U-Boot) seen byte-swapped */
 	{ .subvendor = 0xb5cf, .subdevice = 0x12ab,
 	  .card = MZ0380_BOARD_YUAN_MZ0381_4CH },

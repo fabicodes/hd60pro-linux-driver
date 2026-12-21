@@ -81,7 +81,7 @@ static void mz0380_identify_board(struct mz0380_dev *dev)
 	if (dev->board == UNSET) {
 		/*
 		 * MZ0381 Rev.3 silicon with a subsystem this table does not
-		 * know: the YUAN MZ0381 (4-ch HDMI) is the known
+		 * know: the YUAN MZ0381 (4-port HDMI) is the known
 		 * product here - its subsystem IDs are not published (the
 		 * card-side product register 0x8200002C reads 0x12ABB5CF,
 		 * written by U-Boot). Elgato Rev.3 cards carry 1cfa:0010 and

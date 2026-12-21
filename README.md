@@ -282,21 +282,26 @@ None are needed. `modinfo mz0380` lists them all; the ones worth knowing:
 | `dma_iova_base` | 0x100000000 | where the 4 GiB-aligned DMA windows go, if that range is taken; each bound endpoint owns its own 20-window block |
 | `enable_audio` | 1 | register the HDMI audio capture device; 0 = video only |
 | `enable_video` | 1 | 0 brings the card up without a video node |
-| `video_channel` | 0 | which HDMI input streams on 4-ch boards (YUAN MZ0381: 0-3) |
+| `video_channel` | 0 | VIC input channel; every supported board has one per PCIe function, so leave it 0 |
+| `setvic_timeout_ms` | 10000 | how long to wait for the card to start its encoder (a card's first start after power-up takes ~2.3 s) |
+| `card_splash` | 0 | diagnostic: let the card send its own "NO SIGNAL" picture while it has no frames, which proves the encoder and DMA path |
+| `force_start` | 0 | diagnostic: start the encoder without a locked source, at the capture size |
 
 Set them in `/etc/modprobe.d/mz0380.conf` (installed with commented examples).
 
-**YUAN MZ0381 (4-ch HDMI)**: Rev.3 silicon (`12ab:0381`) with
+**YUAN MZ0381 (4-port HDMI)**: Rev.3 silicon (`12ab:0381`) with
 subsystem `b5cf:12ab` - the card-side product register `0x12ABB5CF` (SoC
 `0x8200002C`, written by U-Boot) seen byte-swapped - now in the subsystem
 table; any other `0381` still falls back to the MZ0381 profile. The card
 presents up to four PCIe endpoints behind an on-card PCIe switch; every
 endpoint that binds gets its own `/dev/videoN` node, ALSA card and
-4 GiB-aligned DMA window block, so all four come up at once. `video_channel=`
-(0-3, default 0) selects the HDMI input the endpoints request; it is read
-at load, so switching inputs means `sudo modprobe -r mz0380 && sudo modprobe
-mz0380 video_channel=N`. Force the board with `card=` (3 = MZ0381, 2 = Elgato
-Rev.3).
+4 GiB-aligned DMA window block, so all four come up at once. Each endpoint is
+its own SoC with its own HDMI receiver, so each HDMI port is its own
+`/dev/videoN` (the ports map to the endpoints in PCI order); there is no input
+to select. The driver makes card GPIO 0 an input at probe, as the Windows
+driver does: the card boots it driven low, and while it reads 0 the card's
+encoder discards every captured frame and sends only its "no signal" picture.
+Force the board with `card=` (3 = MZ0381, 2 = Elgato Rev.3).
 
 ## Troubleshooting
 
@@ -349,7 +354,7 @@ When reporting a problem, include `v4l2-ctl -d "$NODE" --log-status` output
 |---|---|
 | `/proc/mz0380` | cards, PCI identity, firmware version, node |
 | `/proc/mz0380-state` | pipeline, signal and per-format delivery counters; free to read while capturing |
-| `/proc/mz0380-hdmi` | receiver commands (root): `watch`, `csc`, `hpd`, `edid` - see `cat /proc/mz0380-hdmi` |
+| `/proc/mz0380-hdmi` | receiver commands (root): `watch`, `csc`, `hpd`, `edid`; card GPIO `gpio`, `gpiodir` and an I2C bus scan `i2cscan` - see `cat /proc/mz0380-hdmi` |
 | `dyndbg` | `insmod mz0380.ko dyndbg='format ^mbx +p'` logs every command sent to the card; `dyndbg=+p` logs everything |
 
 For development, `./mz0380-live.sh load|status|watch|unload` builds, smoke
@@ -359,7 +364,7 @@ tests, loads and inspects the module from the tree, and keeps the spawn tally.
 | File | |
 |---|---|
 | `NEXT_SESSION_START.md` | the current state of the work and what is next |
-| `RE_FINDINGS.md` | the reverse-engineering record, milestone by milestone (M1-M247); code comments cite it as `Mnnn` |
+| `RE_FINDINGS.md` | the reverse-engineering record, milestone by milestone (M1-M265); code comments cite it as `Mnnn` |
 | `docs/history/` | superseded plans and handoffs, kept for their reasoning |
 | `docs/history/pre-m247/` | the diagnostics code and experiment scripts M247 removed from the driver - a record, never built |
 | `scripts/` | hardware tests (`mz0380-m*-*.sh`), the spawn tally, frame analysis, RE tooling |
@@ -393,7 +398,7 @@ The PCI function must be vendor/device `12ab:0380` or `12ab:0381` with one of:
 | `1cfa:0006` | HD60 Pro Rev. 1 + Ryzen fix (the development card) |
 | `1cfa:0010` | HD60 Pro Rev. 3 (`DEV_0381`, untested) |
 | `12ab:05cf` | HD60 Pro prototype |
-| `b5cf:12ab` | YUAN MZ0381 4-ch HDMI (verified on hardware) |
+| `b5cf:12ab` | YUAN MZ0381 4-port HDMI (verified on hardware) |
 
 ```bash
 lspci -nn -d 12ab:
