@@ -16214,3 +16214,190 @@ unbinds the card while `arecord` captures from it, and fails if unbind
 blocks for 10 s, arecord is not told, or the kernel complains. It is part
 of the release gate (NEXT_SESSION_START item 2, README "Releases and
 branches").
+
+## M260 (hardware, 2026-12-21): MZ0381 is four complete capture functions behind a Pericom switch, each with its own MST3367
+
+The 4-input MZ0381 is not one multi-channel function. `lspci -t` on the
+bring-up host shows a root port, an internal switch, and four endpoints:
+
+    +-01.0-[01-06]----00.0-[02-06]--+-01.0-[03]----00.0  -> 03:00.0  12ab:0381
+    |                               +-02.0-[04]----00.0  -> 04:00.0  12ab:0381
+    |                               +-03.0-[05]----00.0  -> 05:00.0  12ab:0381
+    |                               \-04.0-[06]----00.0  -> 06:00.0  12ab:0381
+
+- `00:01.0` Intel root port (x16 controller), secondary bus 01, subordinate 06.
+- `01:00.0` Pericom [12d8:b608] switch upstream port.
+- `02:01.0`-`02:04.0` Pericom [12d8:b608] downstream ports, one per endpoint.
+- `03:00.0`/`04:00.0`/`05:00.0`/`06:00.0` YUAN [12ab:0381] endpoints, which
+  bind as V4L2 `video0`..`video3` in address order.
+
+Each endpoint is a full capture function with its own MST3367 HDMI receiver
+on its own I2C bus (dev `0x9c`, reached through the op `0x1a`/`0x1b`
+REG_READ/REG_WRITE path, M43/M83). Signal lock is per endpoint: a source on
+one input logs `HDMI signal: <mode>` on that EP only, while the other three
+keep polling their receivers and composite the NO SIGNAL placeholder.
+Observed on the rig: one EP locked 1920x1080p@60 while EP0 polled with no
+signal after the source was moved between inputs.
+
+Consequence for a multi-input display: all four `/dev/videoN` must be
+captured and tiled. Hard-coding one channel shows a placeholder on whichever
+input the source is not on.
+
+## M261 (static, 2026-12-21): `video_channel` is one global selector applied to every EP
+
+`video_channel=` is a single `uint` module param, validated once at probe
+against the board's `video_channels` and copied into `dev->video_channel`
+for every endpoint (out of range warns and falls back to 0). It feeds the
+SET_VIC channel field (`params[0]`, M23/M71), the `MZ0380_MB_ENC_STAT_IDX`
+encoder-status index, the audio-window params, and the frame-event filter
+`event & BIT(dev->video_channel)`.
+
+On the 4-input board (`video_channels = 4`) one load therefore gives all
+four EPs the same `video_channel`; the param does not select a per-EP input.
+The physical input an EP serves is implicit in its PCIe function (M260), so
+the SET_VIC channel field and the ENC_STAT index have to be reconciled with
+that. Open: whether the card routes the channel field per function or
+ignores it for input selection. Capture scripts should target `/dev/videoN`
+per input rather than rely on one global channel.
+
+## M262 (hardware, 2026-12-21): the spawn budget wedges per power cycle, and no slot power exists to reset it
+
+On the 4-EP card the SET_VIC (op `0x29`) flakiness of bring-up is the M169
+spawn budget, now counted: a failed fire returns `-110` (ETIMEDOUT) with
+mailbox `status = 00000000` - the firmware forked no encoder, so the timeout
+is a refused spawn, not a lost ack. Timed-out fires still cost budget
+(counted on the fire, M169), and after ~8-18 spawns per power cycle every
+SET_VIC times out.
+
+Recovery is a host mains-off cycle, and there is no software path to it.
+Every bridge on the card's path reports no slot power and no hotplug:
+
+    00:01.0 (root port)   SltCap: AttnBtn- PwrCtrl- MRL- ... HotPlug- Surprise-
+    02:01.0 (switch DSP)  SltCap: AttnBtn- PwrCtrl- MRL- ... HotPlug- Surprise-
+
+So neither the root port nor the Pericom downstream ports can cut slot
+power, and there is no hotplug slot for the card (the only other populated
+`/sys/bus/pci/slots` entry, bus 07, is an empty PCH slot). A PCI function
+reset is not an alternative - M249 took the host down with one. Only S5
+(mains off) cold-boots the card SoC and resets the budget.
+
+## M263 (hardware, 2026-12-21): MZ0381 video was gated by card GPIO 0, which the card boots driven low; first live HDMI capture
+
+Symptom since M260: every EP acks the whole start sequence, the MST3367 on EP0
+is locked (1080p60, output stage identical to Windows), and no frame event
+ever arrives (EVENT bits seen `000f0800`: audio + cmd-done, never bit 0). With
+the card's own splash enabled (POST_PROC `fake_frame_off = 0`) the same path
+delivers 1080p H.264 of the card's "NO SIGNAL" spinner, so encoder, DMA and
+events work; the captured frames were being discarded on the card.
+
+Cause, from the card's own userspace (yuan_demo_sdi of the 0381 flash):
+
+- `yuan_ioctrl` main probes two board versions over its `/dev/i2c-0`:
+  `HW_ver_C_check` (chip 0x52: write regs 0/1 = `12 ab`, read back) and
+  `HW_ver_D_check` (chip 0x60 = 8-bit `0xc0`: reg `0xdc == 0x05`, reg
+  `0xdb == 0x32`). Either true → `echo '3' > /sys/vpl_pciep/dency`, else `'0'`.
+  Windows reads the same `0xc0` registers in MZ0380_HwInitialize and logs
+  `[HARDWARE] [VERSION.D]`.
+- tinyvenc7 `vcap_handler`, with the dency flag 3 and input format 6
+  (BT1120p), reads `/sys/class/gpio/gpio0/value` for every captured frame. 0 →
+  the frame is dropped and the no-signal flag set (splash path); 1 → encoded.
+
+Card GPIO 0 read 0 on all four EPs (op 0x14 word `0x7e38`). Driving it to 1
+(op 0x15) on EP0: word `0x7e39`, frame events flow at 60/s, raw yuv420p shows
+the source's picture, H.264 2402 frames / 40 s at 1920x1080 High.
+
+What Windows does instead (MZ0380_HwInitialize = FUN_000b30c0): for boards
+whose subsystem-vendor low nibble is not 2/3 (MZ0381: 5; Elgato `0x1cfa`: 0xc)
+it sends op 0x17 GPIO_DIR once per pin: 0 → 1, 1 → 0, 2 → 0, 6 → 1, 8 → 0,
+9 → 0, 10 → 0, 11 → 0 (and 3 → 0 when byte `+0xe == 0xc6`).
+
+op 0x17 semantics, from the card's ep.ko (`pciep_isr`): for each pin in the
+mask, data bit 1 → `gpio_direction_input(pin)`; 0 →
+`gpio_direction_output(pin, 0)` (output, driven low at once); pins ≤ 7 also get
+`agpo_set_direction(pin, 0)`. op 0x15 then skips pins marked input. This
+settles the "unproven" DIR sense of `mz0380_gpio_force_output()`: its default
+`dir_invert = true` (data 0) is the output sense. (The old reg.h claim that
+direction is never set over the mailbox was wrong.)
+
+So Windows makes pin 0 an input. As an input it reads 1 on all four EPs, with
+or without a source: a board pull-up, not a signal detect. Switching EP0's pin
+from driven-high to input mid-stream kept the frames flowing.
+
+Fix: `mz0380_board_gpio_init()` (cards.c) sends op 0x17 for pins 0 and 6 as
+inputs at probe on the MZ0381, before the HDMI route select is followed by
+the receiver bring-up. Pins 1/8/9 are made outputs by the MST3367 reset
+already; the output-low half of Windows' table (2, 10, 11) is left to the
+EDID/audio mux code. The Elgato boards get the same table on Windows, but
+their card-side check is off (no version-D chip assumed); left unchanged
+until it can be tested on one. Verified from the card's cold pin state (pin 0
+set back to output-low on all EPs, then module load): word `0x7e39` on all
+four, EP0 H.264 602 frames / 10 s, default parameters.
+
+Correction to M262: the MZ0381's "spawn budget" is not established. EP0 has
+had more than 20 encoder spawns this power cycle (count from the session log)
+and still starts and delivers. M262's `-110`s fit the old 2 s SET_VIC timeout
+against a cold spawn's ~2.3 s ack (M262 itself found status `00000000`: no
+reply yet, not a refusal). What remains of it (M265): the first start of an EP
+after card power-up acks SET_VIC after ~2.3 s and then times out (5 s, the
+same wait Windows uses, FUN_000967e0) in SET_ENC or POST_PROC; the second
+start works. Not yet reproducible without a mains-off cycle.
+
+Also settled: the MZ0381 is one VIC channel per PCIe function (each EP its
+own SoC + MST3367, M260/M265, and Windows sends ch 0). Board `video_channels`
+is now 1; `video_channel=` 1-3 had no hardware behind it.
+
+## M264 (hardware, 2026-12-21): all four MZ0381 ports capture video and audio; port N is PCI function N-1
+
+With M263's GPIO fix, one HDMI source moved through ports 1-4 locks only the
+matching endpoint: port N → 03+N-1:00.0 → `/dev/video(N-1)` → ALSA card N (in
+PCI order on this host). Every port delivered 1080p60 H.264 (601-602 frames
+per 10 s) of the source picture and 48 kHz stereo HDMI audio, captured
+together into one file. The audio was checked against a known track: beat
+113.2 BPM on every port, no dropouts, byte order and rate right. An unplugged
+port's capture shows the driver's NO SIGNAL placeholder.
+
+## M265 (hardware + static, 2026-12-21): what it took to get the MZ0381 encoder to start, and the diagnostics that located M263
+
+Before M263 could show, the start sequence itself failed on fw 11.11:
+
+- **SET_VIC wait.** Windows waits 5 s for every mailbox command
+  (FUN_000967e0: `KeWaitForSingleObject`, 50,000,000 × 100 ns) and on a timeout
+  only logs. This driver waited 2 s for SET_VIC, then sent STOP, which killed
+  the half-started tinyvenc7. The 0381 build of tinyvenc7 statically links the
+  vpl_dmac DMA engine, MemMgr and PBEngine (209 functions against 119 in the
+  0380 build) and acks after ~0.5 s warm, ~2.3-2.5 s on its first start after
+  card power-up. Every MZ0381 "SET_VIC -110" seen so far was this timeout
+  (M262's spawn-budget reading, corrected in M263). New `setvic_timeout_ms`
+  (default 10000) and an info line `SET_VIC #n (...): acked/NO ACK after N ms`.
+- **SET_ENC payload.** With SET_VIC acked, SET_ENC (op 0x2d) went unanswered.
+  Windows' SET_ENC (FUN_0009d530), which matches a 0371 Windows trace:
+  `p2 = 1<<24 | mode<<16 | profile<<8 | quality`, `p4 = 7<<24 | entropy<<16 |
+  avg<<8 | skip`, `p9 = qp_min<<16 | qp_max` (5..51). This driver sent byte 15
+  = 0, byte 23 = 0 and QP 0..0; the fw 01.11 encoder ignored them, the fw
+  11.11 one does not answer. Now the Windows values. tinyvenc7's command loop
+  (0381 `main`, dispatch table at `0xe18c`) acks 0x2d on both main and sub
+  paths.
+- **Still open:** the first start of an EP after card power-up acks SET_VIC
+  after ~2.3 s, then times out (5 s, as Windows) in SET_ENC or POST_PROC (the
+  unwind shows SET_AIC had succeeded); the second start works. Not
+  reproducible without a mains-off cycle.
+
+Diagnostics added on the way, kept because each one answers a question in
+one step:
+
+- `/proc/mz0380-state` `event bits`: the OR of every EVENT word the ISR saw,
+  plus a count of events with no video/audio/cmd bit. Before M263 it read
+  `000f0800`: audio and cmd-done, never a video bit, so the card produced no
+  frames at all (no host-side bit or channel mismatch).
+- `card_splash=1`: POST_PROC byte 14 `fake_frame_off = 0` (what Windows sends)
+  lets the card render its own "NO SIGNAL" spinner. It arrived as 1080p H.264
+  frame events, which proved encoder → DMA → EVENT → V4L2 working and put the
+  fault between capture and encode on the card.
+- `force_start=1`: start the encoder without a locked source, at the capture
+  size. With only EP0's receiver locked, forced starts on EP1-3 produced no
+  frames: no EP captures another EP's receiver (each SoC is wired to its own).
+- `/proc/mz0380-hdmi` `gpio` (op 0x14, data word at BAR0+0x0c), `gpio <pin>
+  <0|1>` (op 0x15), `gpiodir <pin> <1=input|0=output-low>` (op 0x17) and
+  `i2cscan` (op 0x1a over chips 0x02-0xfe; a NAK reads back 0x00). On the
+  MZ0381 the bus holds only 0x30 (TLV320 codec), 0x9c (MST3367) and 0xa4
+  (ID EEPROM, `12 ab ff ...`); the GPIO word at power-up is `0x7e38`.
