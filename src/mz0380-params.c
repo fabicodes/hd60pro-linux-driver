@@ -72,11 +72,15 @@ module_param_named(enable_audio, mz0380_enable_audio, bool, 0444);
 MODULE_PARM_DESC(enable_audio,
 		 "register an ALSA capture device for HDMI audio (default 1; 0 = video only)");
 
-/* SET_AIC_PARAMS (op 0x2a). Audio is the only user of the non-default values. */
-bool mz0380_aic_every_frame;
+/*
+ * SET_AIC_PARAMS (op 0x2a). An encoder restart - a format switch, a mode_follow
+ * restart - ends the card's audio capture, and only SET_AIC starts it again,
+ * so it goes out at every pipeline start, as Windows sends it (M266).
+ */
+bool mz0380_aic_every_frame = true;
 module_param_named(aic_every_frame, mz0380_aic_every_frame, bool, 0644);
 MODULE_PARM_DESC(aic_every_frame,
-		 "send SET_AIC at every pipeline start, not only the first (default 0)");
+		 "send SET_AIC at every pipeline start (default 1; 0 = only the first after load, which loses audio at the first restart)");
 
 unsigned int mz0380_aic_channels = 2;
 module_param_named(aic_channels, mz0380_aic_channels, uint, 0644);
