@@ -20,7 +20,7 @@
 #define MZ0380_VIC_IN_BT1120P		6
 #define MZ0380_VIC_IN_BT1120I		7
 #define MZ0380_VIC_COLOR_INFO		0x02010101	/* Windows, always */
-#define MZ0380_VIC_BITSTREAMS		1	/* byte 28, must be >= 1 */
+#define MZ0380_VIC_BITSTREAMS		1	/* byte 28: >= 1 for H.264 (M22) */
 #define MZ0380_VIC_NOSG_COLOUR		0x80800000	/* neutral grey */
 
 /* SET_ENC_PARAMS (op 0x2d): the Windows 1.1.195.0 values. */
@@ -198,7 +198,13 @@ static int mz0380_stream_set_vic(struct mz0380_dev *dev, u32 fps,
 		    (dev->capture.width & 0xffff);
 	params[3] = MZ0380_VIC_COLOR_INFO;
 	params[5] = (in_h & 0xffff) << 16 | (in_w & 0xffff);
-	params[6] = MZ0380_VIC_BITSTREAMS;
+	/*
+	 * Byte 28 is how many H.264 streams the card encodes next to the
+	 * preview. H.264 needs one (M22). Raw needs none, and one costs it
+	 * ~10 fps at 1080p60: the bitstream DMA shares the chip's Gen1 x1 link
+	 * with 187 MB/s of preview (M266).
+	 */
+	params[6] = dev->deliver_raw ? 0 : MZ0380_VIC_BITSTREAMS;
 	params[8] = MZ0380_VIC_NOSG_COLOUR;
 
 	/*
