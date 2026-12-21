@@ -77,6 +77,15 @@ struct mz0380_pcm {
 #define MZ0380_PCM_GAP_SLOTS	3
 
 /*
+ * M267: ffmpeg takes the largest buffer offered, up to 131072 frames, and when
+ * it muxes stops reading audio while the video input has no packet. The video
+ * is silent for up to ~1.8 s before NO SIGNAL goes up (MZ0380_HOTPLUG_STALL_MS
+ * plus a monitor step), and 256 KiB lasts 1.37 s at 48 kHz stereo: the audio
+ * overran there. 512 KiB lasts 2.73 s.
+ */
+#define MZ0380_PCM_BUFFER_MAX	(512 * 1024)
+
+/*
  * The ring is the card's private data, so it lives exactly as long as the
  * card. dev->snd_pcm is only how the drain worker finds it, and unregister
  * clears it before disconnecting the card, which stops a running capture
@@ -211,7 +220,7 @@ static int mz0380_pcm_open(struct snd_pcm_substream *ss)
 	rt->hw.rate_max = rate;
 	rt->hw.channels_min = chans;
 	rt->hw.channels_max = chans;
-	rt->hw.buffer_bytes_max = 256 * 1024;
+	rt->hw.buffer_bytes_max = MZ0380_PCM_BUFFER_MAX;
 	rt->hw.period_bytes_min = 1024;
 	rt->hw.period_bytes_max = 64 * 1024;
 	rt->hw.periods_min = 2;
@@ -428,7 +437,7 @@ int mz0380_audio_register(struct mz0380_dev *dev)
 	strscpy(pcm_dev->name, "HD60 Pro HDMI", sizeof(pcm_dev->name));
 	snd_pcm_set_ops(pcm_dev, SNDRV_PCM_STREAM_CAPTURE, &mz0380_pcm_ops);
 	snd_pcm_set_managed_buffer_all(pcm_dev, SNDRV_DMA_TYPE_VMALLOC, NULL,
-				       0, 256 * 1024);
+				       0, MZ0380_PCM_BUFFER_MAX);
 
 	/* Published before registration so the first open finds it. */
 	dev->snd_pcm = pcm;
