@@ -518,9 +518,13 @@
  * The card only latches the HIGH 32 bits of a DMA target (M25/M26), so every
  * slot of every window sits at its own 4 GiB-aligned IOVA, dma_iova_base +
  * (index << 32). Indexes 0..3 belonged to the retired legacy stream buffers
- * and stay unused so the layout matches every earlier run.
+ * and stay unused so the layout matches every earlier run. With several EPs
+ * probed at once (four behind a PCIe switch, for instance) each instance
+ * dev->nr owns one consecutive block of MZ0380_IOVA_SLOTS_PER_DEV windows,
+ * so instances never collide on the shared IOVA space.
  */
 #define MZ0380_H264_IOVA_INDEX          4
 #define MZ0380_RAW_IOVA_INDEX           8
+#define MZ0380_IOVA_SLOTS_PER_DEV	(MZ0380_AUDIO_IOVA_INDEX + MZ0380_AUDIO_NR_SLOTS)
 
 #endif /* _MZ0380_REG_H_ */

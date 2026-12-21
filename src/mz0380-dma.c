@@ -24,9 +24,10 @@
 
 /* --- IOVA placement ------------------------------------------------------- */
 
-static dma_addr_t mz0380_iova(u64 index)
+static dma_addr_t mz0380_iova(const struct mz0380_dev *dev, u64 index)
 {
-	return mz0380_dma_iova_base + (index << 32);
+	return mz0380_dma_iova_base +
+	       (((u64)dev->nr * MZ0380_IOVA_SLOTS_PER_DEV + index) << 32);
 }
 
 /*
@@ -150,7 +151,7 @@ static int mz0380_map_block(struct mz0380_dev *dev,
 			    struct iommu_domain *domain,
 			    struct mz0380_dma_buf *b, u64 index, size_t size)
 {
-	dma_addr_t iova = mz0380_iova(index);
+	dma_addr_t iova = mz0380_iova(dev, index);
 	phys_addr_t phys;
 	int ret;
 
@@ -383,7 +384,7 @@ static int mz0380_raw_buf_alloc(struct mz0380_dev *dev,
 {
 	struct mz0380_raw_buf *b = &dev->raw_bufs[idx];
 	const u32 nr_pages = MZ0380_RAW_BUF_SIZE / PAGE_SIZE;
-	dma_addr_t iova = mz0380_iova(MZ0380_RAW_IOVA_INDEX + idx);
+	dma_addr_t iova = mz0380_iova(dev, MZ0380_RAW_IOVA_INDEX + idx);
 	unsigned int p;
 	int ret;
 
