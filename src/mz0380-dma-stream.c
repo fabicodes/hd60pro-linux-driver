@@ -179,7 +179,8 @@ static int mz0380_stream_set_vic(struct mz0380_dev *dev, u32 fps,
 	bool interlaced = dev->capture.source_interlaced;
 	u32 params[9] = { 0 };
 
-	params[0] = fps << 8 | MZ0380_VIC_FW_TINYVENC7 << 16 |
+	params[0] = dev->video_channel | fps << 8 |
+		    MZ0380_VIC_FW_TINYVENC7 << 16 |
 		    (interlaced ? MZ0380_VIC_IN_BT1120I :
 				  MZ0380_VIC_IN_BT1120P) << 24;
 	params[1] = (dev->capture.height & 0xffff) << 16 |
@@ -297,7 +298,9 @@ int mz0380_dma_start(struct mz0380_dev *dev)
 	 * M40: declare every bitstream slot free before the encoder starts; a
 	 * stale 1 left by a previous stream makes it skip every frame.
 	 */
-	mz_mmio_write(dev, MZ0380_MB_ENC_STATUS, MZ0380_MB_ENC_STAT_FREE);
+	mz_mmio_write(dev, MZ0380_MB_ENC_STATUS +
+		      MZ0380_MB_ENC_STAT_IDX(dev->video_channel, 0),
+		      MZ0380_MB_ENC_STAT_FREE);
 	wmb();
 
 	if (mz0380_aic_every_frame || !dev->aic_armed) {

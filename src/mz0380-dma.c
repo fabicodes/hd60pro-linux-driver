@@ -279,7 +279,7 @@ static int mz0380_audio_program_bufs(struct mz0380_dev *dev)
 	unsigned int i;
 	int ret;
 
-	params[0] = MZ0380_STREAM_VIDEO_CHANNEL;
+	params[0] = dev->video_channel;	/* audio window follows the input */
 	params[1] = MZ0380_AUDIO_SLOT_SIZE;
 	for (i = 0; i < MZ0380_AUDIO_NR_SLOTS; i++) {
 		struct mz0380_dma_buf *b = &dev->audio_bufs[i];
@@ -308,7 +308,7 @@ int mz0380_h264_program_bufs(struct mz0380_dev *dev)
 	unsigned int i;
 	int ret;
 
-	params[0] = MZ0380_STREAM_VIDEO_CHANNEL;
+	params[0] = dev->video_channel;
 	params[1] = MZ0380_H264_SET_BUF_SIZE;
 	for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++) {
 		struct mz0380_dma_buf *b = &dev->h264_bufs[i];
@@ -450,7 +450,7 @@ static int mz0380_raw_program_bufs(struct mz0380_dev *dev)
 	unsigned int bank, i;
 	int ret;
 
-	params[0] = MZ0380_STREAM_VIDEO_CHANNEL;
+	params[0] = dev->video_channel;
 	params[1] = MZ0380_RAW_BUF_SIZE;
 	for (bank = 0; bank < MZ0380_RAW_BANKS; bank++) {
 		for (i = 0; i < MZ0380_STREAM_NR_BUFS; i++) {
@@ -662,7 +662,9 @@ void mz0380_irq_release(struct mz0380_dev *dev)
  */
 void mz0380_enc_stat_ack(struct mz0380_dev *dev)
 {
-	mz_mmio_write(dev, MZ0380_MB_ENC_STATUS, MZ0380_MB_ENC_STAT_FREE);
+	mz_mmio_write(dev, MZ0380_MB_ENC_STATUS +
+		      MZ0380_MB_ENC_STAT_IDX(dev->video_channel, 0),
+		      MZ0380_MB_ENC_STAT_FREE);
 	wmb();
 }
 
@@ -815,7 +817,8 @@ void mz0380_handle_event_snapshot(struct mz0380_dev *dev, u32 event)
 	    READ_ONCE(dev->frame_events_accepting))
 		mz0380_audio_event_snapshot(dev, event);
 
-	if (!(event & MZ0380_VIDEO_EVENT_BIT) ||
+	/* Video frame-completion bits are per channel (M17): bit N = input N. */
+	if (!(event & BIT(dev->video_channel)) ||
 	    !READ_ONCE(dev->frame_events_accepting))
 		return;
 

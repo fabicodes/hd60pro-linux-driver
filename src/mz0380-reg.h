@@ -457,8 +457,10 @@
 #define MZ0380_MB_ENC_STAT_IDX(ch, stream)  ((ch) * 2 + (stream))
 #define MZ0380_MB_ENC_STAT_FREE         0     /* host ack: buffer consumed     */
 
-/* First-cut streaming geometry (video channel 0). Tunable once frames flow. */
-#define MZ0380_STREAM_VIDEO_CHANNEL     0
+/* Streaming geometry. The video channel is per-device: dev->video_channel,
+ * from the video_channel= module param, validated against the board's
+ * video_channels at probe.
+ */
 #define MZ0380_STREAM_NR_BUFS           4     /* 4 phys pairs per SET_BUF cmd  */
 
 /*

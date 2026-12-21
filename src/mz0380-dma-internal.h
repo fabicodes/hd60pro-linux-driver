@@ -7,9 +7,6 @@
 
 #include "mz0380.h"
 
-/* SET_VIC configures video channel zero; channel_done sets its EVENT bit. */
-#define MZ0380_VIDEO_EVENT_BIT		BIT(MZ0380_STREAM_VIDEO_CHANNEL)
-
 /* mz0380-dma.c */
 void mz0380_frame_events_start(struct mz0380_dev *dev);
 void mz0380_enc_stat_ack(struct mz0380_dev *dev);
