@@ -288,6 +288,7 @@ None are needed. `modinfo mz0380` lists them all; the ones worth knowing:
 | `enable_video` | 1 | 0 brings the card up without a video node |
 | `video_channel` | 0 | VIC input channel; every supported board has one per PCIe function, so leave it 0 |
 | `setvic_timeout_ms` | 10000 | how long to wait for the card to start its encoder (a card's first start after power-up takes ~2.3 s) |
+| `cold_settle_ms` | 3000 | wait before SET_ENC after the card's first encoder start since power-up (its SET_VIC acks in ~2.3 s); 0 = none, which can fail that start |
 | `card_splash` | 0 | diagnostic: let the card send its own "NO SIGNAL" picture while it has no frames, which proves the encoder and DMA path |
 | `force_start` | 0 | diagnostic: start the encoder without a locked source, at the capture size |
 
@@ -368,7 +369,7 @@ tests, loads and inspects the module from the tree, and keeps the spawn tally.
 | File | |
 |---|---|
 | `NEXT_SESSION_START.md` | the current state of the work and what is next |
-| `RE_FINDINGS.md` | the reverse-engineering record, milestone by milestone (M1-M267); code comments cite it as `Mnnn` |
+| `RE_FINDINGS.md` | the reverse-engineering record, milestone by milestone (M1-M268); code comments cite it as `Mnnn` |
 | `docs/history/` | superseded plans and handoffs, kept for their reasoning |
 | `docs/history/pre-m247/` | the diagnostics code and experiment scripts M247 removed from the driver - a record, never built |
 | `scripts/` | hardware tests (`mz0380-m*-*.sh`), the spawn tally, frame analysis, RE tooling |

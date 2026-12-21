@@ -16464,7 +16464,7 @@ player) by hand.
 | Action | Driver | Recording |
 |---|---|---|
 | unplug ~26 s, replug | "HDMI signal lost; showing NO SIGNAL until it returns" / "HDMI signal back: 1920x1080p@60" | last live frame, 1.75 s gap, NO SIGNAL at 2 fps, then 60 fps again on the same encoder (no spawn); ffmpeg ran on |
-| 1080p60 -> 1080p30 (no drop-out) | nothing: frames kept coming, so the monitor never re-read the receiver (it stays off the receiver while frames arrive, M233) and kept reporting 1080p60 | the encoder, still set up for 60, delivered 30 fps of the 30 Hz input; no gap |
+| 1080p60 -> 1080p30 (no drop-out) | nothing: frames kept coming, so the monitor never re-read the receiver (`mz0380_signal_monitor_step` stays off it while frames arrive) and kept reporting 1080p60 | the encoder, still set up for 60, delivered 30 fps of the 30 Hz input; no gap |
 | 1080p30 -> 720p60 | "no frames for 1872ms although the receiver reports lock", then "HDMI source changed to 1280x720p@60 (encoder runs 1920x1080p@60); NO SIGNAL until the application restarts the capture" | NO SIGNAL at 2 fps; a new size needs the application to renegotiate (as designed, M256) |
 | 720p60 -> 1080p30 | measured while NO SIGNAL was up; "held 1920x1080p@30 for 4400ms; restarting the encoder for it (automatic restart 1 of 4)" | live 30.0 fps again after ~6 s of NO SIGNAL; 0.8 s of silence fill bridged the restart |
 | 1080p30 -> 1080p60 (no drop-out) | nothing again; keeps reporting 30 | the encoder, set up for 30, delivered ~62 fps |
@@ -16496,3 +16496,31 @@ the maximum is now 512 KiB. Applications that choose their own size (arecord:
 (A note for anyone checking A/V drift in mkv: Matroska stores 1 ms
 timestamps, so ffprobe reports each 1024-frame packet as 21.00 ms instead of
 21.33 ms, which looks like a 1.56% drift; count samples instead.)
+
+## M268 (hardware, 2026-12-21): the cold first start - SET_ENC sent too soon after the first SET_VIC is dropped
+
+M265 left open why the first start of each endpoint after card power-up
+failed with -110 in SET_ENC or POST_PROC while the second start worked. One
+mains-off cycle, then the four first starts, one variant per endpoint (port 4
+with its source; ports 1-3 with `force_start=1`), with each tail command's
+ack time logged (experiment code, not kept):
+
+| Port | Variant | SET_VIC ack | SET_ENC sent after the ack | SET_ENC |
+|---|---|---|---|---|
+| 4 | SET_ENC/POST_PROC timeout 30 s | 2310 ms | 0.70 s | **no answer in 30 s**, start failed |
+| 3 | defaults (5 s) | 2290 ms | 0.85 s | answered in 7 ms |
+| 2 | timeout 30 s | 2274 ms | 0.75 s | **no answer in 30 s**, start failed |
+| 1 | 5 s wait before SET_ENC | 2295 ms | 6.2 s | answered in 8 ms |
+
+Second starts on all four: SET_VIC acked in ~520 ms, SET_ENC in 7 ms, frames
+flowed. So the answer is not late, it never comes: the encoder that the first
+SET_VIC since power-up starts acks SET_VIC (after ~2.3 s instead of ~0.5 s)
+before it can take SET_ENC, and a SET_ENC that arrives within ~0.8 s is lost.
+Most likely the encoder binary and its libraries still load from flash on that
+first run; later runs find them cached.
+
+Fix: when SET_VIC took longer than 1.5 s, wait `cold_settle_ms` (default
+3000) before SET_ENC. Warm starts (SET_VIC ~0.5 s) are unchanged - verified:
+508 ms ack, no wait, 241 frames in 4 s. **Not yet validated on a cold card**:
+next mains-off cycle, all four first starts with the default, one with
+`cold_settle_ms=1000` as a margin probe (`cold2.sh`).
