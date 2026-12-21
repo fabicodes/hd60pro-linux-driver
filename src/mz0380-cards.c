@@ -90,6 +90,42 @@ static void mz0380_select_hdmi_route(struct mz0380_dev *dev)
 			 MZ0380_REG_PROP_INPUT, before, want, readback);
 }
 
+/*
+ * M263: the input half of Windows MZ0380_HwInitialize's GPIO table (FUN_000b30c0,
+ * one op 0x17 per pin). The card boots with pin 0 an output driven low. On
+ * the MZ0381, tinyvenc7 checks that pin for every captured frame and drops
+ * the frame while it reads 0, so without this step the encoder only ever
+ * emits its no-signal splash, however well the receiver is locked. As an
+ * input the pin reads 1 (pulled up on the board).
+ *
+ * Windows does the same on the Elgato boards, where the on-card check is off.
+ * Those boards are left as they were until it is tested on one. The output
+ * half of the table (pins 2, 10, 11 low) belongs to the EDID and audio mux
+ * code; the receiver pins 1/8/9 are made outputs by the MST3367 reset.
+ */
+static void mz0380_board_gpio_init(struct mz0380_dev *dev)
+{
+	static const u8 inputs[] = {
+		MZ0380_GPIO_SIGNAL_VALID, MZ0380_GPIO_IN6,
+	};
+	unsigned int i;
+
+	if (dev->fw_state != MZ0380_FW_STATE_READY)
+		return;
+
+	for (i = 0; i < ARRAY_SIZE(inputs); i++) {
+		u32 params[2] = { BIT(inputs[i]), BIT(inputs[i]) };
+		int ret;
+
+		ret = mz0380_send_command(dev, MZ0380_CMD_GPIO_DIR, params, 2,
+					  NULL, 500);
+		if (ret)
+			dev_warn(&dev->pci->dev,
+				 "card GPIO %u -> input failed (%d); capture may deliver only the card's no-signal picture\n",
+				 inputs[i], ret);
+	}
+}
+
 int mz0380_card_setup(struct mz0380_dev *dev)
 {
 	int ret;
@@ -106,6 +142,9 @@ int mz0380_card_setup(struct mz0380_dev *dev)
 	}
 
 	mz0380_select_hdmi_route(dev);
+
+	if (dev->board == MZ0380_BOARD_YUAN_MZ0381_4CH)
+		mz0380_board_gpio_init(dev);
 
 	/*
 	 * Release the MST3367 from reset and apply its init now (non-fatal if

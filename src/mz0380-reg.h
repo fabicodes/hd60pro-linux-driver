@@ -219,10 +219,25 @@
 /*
  * GPIO pin map (RE_FINDINGS.md M14, from e60MZ0380.X64.SYS disasm). op 0x15
  * (GPIO_SET) is single-pin: PARAM1 = mask = (1<<pin), PARAM2 = data =
- * (level<<pin). Direction is never set over the mailbox (pins are pre-config'd
- * outputs), so there is no GPIO_DIR step. pin9 held low at power-up is what
- * kept the MST3367 in reset and the I2C bus dead (M11-M15).
+ * (level<<pin). pin9 held low at power-up is what kept the MST3367 in reset
+ * and the I2C bus dead (M11-M15).
+ *
+ * op 0x17 (GPIO_DIR) takes the same mask+data pair. The card's ep.ko turns a
+ * data bit of 1 into gpio_direction_input(pin) and 0 into
+ * gpio_direction_output(pin, 0) - output, driven LOW at once - and op 0x15
+ * then ignores the pins it marked input. Windows MZ0380_HwInitialize
+ * (FUN_000b30c0) sends op 0x17 for pins 0/6 (input) and 1/2/8-11 (output)
+ * on every board whose subsystem-vendor low nibble is not 2/3.
  */
+#define MZ0380_GPIO_SIGNAL_VALID        0     /* M263: tinyvenc7 reads it for
+					       * every captured frame on boards
+					       * yuan_ioctrl finds the
+					       * version-D chip on (MZ0381)
+					       * and drops the frame at 0. A
+					       * pulled-up board input; the
+					       * card boots it output-LOW.     */
+#define MZ0380_GPIO_IN6                 6     /* input in Windows' table too;
+					       * purpose unknown               */
 #define MZ0380_GPIO_HPD                 1     /* HDMI hot-plug detect. M69:
 					       * ACTIVE-LOW on the Elgato board:
 					       * win64 FUN_14024eeb8 computes
