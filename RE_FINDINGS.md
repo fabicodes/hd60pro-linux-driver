@@ -16803,3 +16803,37 @@ link drop, no log line, 60.01 fps, timings and colour space unchanged, no
 visible change (operator). The stick most
 likely keeps sending 8 bit, since the card's EDID would have to announce deep
 colour; the driver has no view of the incoming bit depth.
+
+## M276 (hardware, 2026-12-22): SET_VIC's input size is a crop window, not a scaler
+
+Question: can the card scale, so that a raw capture survives a resolution
+change without the application renegotiating? Earlier entries (M172, M174,
+M222) say "there is no scaler", but that was concluded on the HD60 Pro and
+from the driver's own refusal, not from a test of SET_VIC with input !=
+output.
+
+Test (an experiment build, not committed: two module parameters forcing the
+capture format and skipping the geometry check), port 1, Fire TV 1080p60:
+
+```
+EXPERIMENT: capture 1280x720 from a 1920x1080 source (card scaler test)
+SET_VIC #1 (fw=7 vi=6 1280x720@60 in 1920x1080): acked after 493 ms (status 00000000)
+encoder started: 1920x1080p@60 -> raw
+```
+
+The card accepted it and delivered 60 fps of 1280x720 frames (1,382,400
+bytes each), but the picture was **a clean, undistorted part of the source**
+(operator: "a part of the picture"), not the whole picture scaled down. The
+raw DMA slots are 4.6 MB, so nothing could overrun even if the card had
+written whole 1080p frames. 363 of the first ~1,070 frames were counted as
+dropped during this run (not investigated; the build was discarded).
+
+Conclusion: on the MZ0381 too there is no scaler on this path; SET_VIC's
+input size acts as a capture window. Seamless raw resolution changes would
+need the driver to fit frames into the old buffers itself (borders or a
+crop); H.264 could follow a size change with an encoder restart because its
+buffers have no fixed geometry. Neither is implemented.
+
+Side effect worth knowing: after this, attaching a 1920x1080 capture to the
+detached 1280x720 experiment encoder was refused ("cannot attach a 1920x1080
+capture to the running 1280x720 encoder"); a module reload cleared it.
