@@ -17002,3 +17002,31 @@ picture is converted to NV12/YV12 with the live frames' own copy routine.
 (`--image x.png --custom-dir out/`); how-to in `docs/custom-no-signal.md`.
 
 Built without warnings; not yet run on the card (the test host was off).
+
+## M281 (2026-12-22): a rate change the frame cadence proved skips the settle time
+
+After M274/M278 a rate switch that keeps the HDMI link up (the desktop
+1080p60 <-> 50) went: the cadence check sees the frames at the new rate for
+~5 s while the picture carries on, one receiver measurement finds the new
+mode, and then NO SIGNAL for ~8.6 s: 4.4 s of M256 settle time
+(`MZ0380_MODE_FOLLOW_SETTLE_MS` plus a re-check) and ~4.2 s of encoder
+restart (STOP ~1.2 s, the start sequence's 1.9 s pause after it, SET_VIC
+~0.5 s, start).
+
+The settle time exists for a source that reconnects through a mode it is
+only passing through (M256: 1080p60 measured between two stable 1080p30
+reads). On the cadence path that is already ruled out: the frames have
+arrived at the new rate for at least `MZ0380_CADENCE_HOLD_MS` with no
+drop-out, and the receiver then reports that same rate. So when the
+measurement the cadence check asked for finds a rate change at the same size
+and scan type, and the receiver's rate agrees with the cadence to within
+10 %, the encoder is restarted at once ("the frames already arrive at that
+rate, so the encoder restarts for it now"). The restart log's "held ... for N
+ms" counts from when the cadence first went off. Link-drop changes, size
+changes and anything the two measurements disagree on still take the settle
+time.
+
+Expected: NO SIGNAL ~4.2 s instead of ~8.6 s per switch. The restart itself
+is the Windows start sequence and stays as it is.
+
+Built without warnings; not yet run on the card (the test host was off).

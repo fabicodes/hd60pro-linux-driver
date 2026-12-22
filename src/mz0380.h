@@ -306,6 +306,7 @@ struct mz0380_dev {
 	u64 cadence_base_frames;
 	unsigned long cadence_base_stamp;
 	unsigned long cadence_off_since;	/* 0: cadence matches */
+	unsigned long cadence_off_start;	/* M281: of the last read */
 	unsigned long cadence_next_measure;	/* back-off after a check */
 	u32 cadence_mfps;			/* last window, millihertz */
 	u32 cadence_measures;			/* receiver reads it caused */

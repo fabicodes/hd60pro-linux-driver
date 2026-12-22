@@ -328,14 +328,46 @@ static bool mz0380_mode_follow_settled(struct mz0380_dev *dev,
 			     msecs_to_jiffies(MZ0380_MODE_FOLLOW_SETTLE_MS));
 }
 
+/*
+ * M281: has the frame cadence already proven @live? The settle time exists
+ * for a source that reconnects through a mode it is only passing through.
+ * When the cadence check asked for this measurement, the frames had already
+ * been arriving at the new rate for MZ0380_CADENCE_HOLD_MS or more, without a
+ * drop-out, and the receiver now reports that same rate: two independent
+ * measurements of a mode that has held. Waiting another four seconds with
+ * NO SIGNAL up proves nothing more. Only a rate change at the same size and
+ * scan type qualifies; anything else takes the settle time as before.
+ */
+static bool mz0380_cadence_proves(struct mz0380_dev *dev,
+				  const struct v4l2_dv_timings *live,
+				  bool cadence)
+{
+	u32 fps = mz0380_source_fps(live) * 1000;
+
+	if (!cadence || !fps ||
+	    live->bt.width != dev->pipeline_source_width ||
+	    live->bt.height != dev->pipeline_source_height ||
+	    live->bt.interlaced != dev->pipeline_source_interlaced ||
+	    abs((int)dev->cadence_mfps - (int)fps) > fps / 10)
+		return false;
+	/* What mz0380_mode_follow_settled() would have recorded. */
+	dev->follow_timings = *live;
+	dev->follow_since = dev->cadence_off_start;
+	dev->follow_timing = true;
+	return true;
+}
+
 /* What a mode change leads to, for the one log line that announces it. */
 static const char *mz0380_mode_change_outcome(struct mz0380_dev *dev,
-					      const struct v4l2_dv_timings *live)
+					      const struct v4l2_dv_timings *live,
+					      bool proven)
 {
 	if (!mz0380_mode_fits_capture(dev, live) || !mz0380_mode_follow)
 		return "NO SIGNAL until the application restarts the capture";
 	if (mz0380_mode_follow_used_up(dev))
 		return "the automatic restarts of this load are used up; NO SIGNAL until the application restarts the capture";
+	if (proven)
+		return "the frames already arrive at that rate, so the encoder restarts for it now";
 	return "NO SIGNAL while it settles, then the encoder restarts for it";
 }
 
@@ -381,12 +413,15 @@ static unsigned long mz0380_signal_follow_mode(struct mz0380_dev *dev,
 
 /* A pipeline exists and the receiver just produced a stable measurement. */
 static unsigned long mz0380_signal_check_pipeline(struct mz0380_dev *dev,
-						  const struct v4l2_dv_timings *live)
+						  const struct v4l2_dv_timings *live,
+						  bool cadence)
 {
 	bool pending = READ_ONCE(dev->pipeline_reconfigure_pending);
+	bool proven;
 
 	WRITE_ONCE(dev->signal_recovering, false);
 	if (!mz0380_pipeline_matches_signal(dev, live)) {
+		proven = !pending && mz0380_cadence_proves(dev, live, cadence);
 		WRITE_ONCE(dev->pipeline_reconfigure_pending, true);
 		if (!pending) {
 			mz0380_signal_event(dev);
@@ -399,10 +434,10 @@ static unsigned long mz0380_signal_check_pipeline(struct mz0380_dev *dev,
 				 dev->pipeline_source_height,
 				 dev->pipeline_source_interlaced ? 'i' : 'p',
 				 dev->pipeline_source_fps,
-				 mz0380_mode_change_outcome(dev, live));
+				 mz0380_mode_change_outcome(dev, live, proven));
 		}
 		if (mz0380_mode_followable(dev, live) &&
-		    mz0380_mode_follow_settled(dev, live))
+		    (proven || mz0380_mode_follow_settled(dev, live)))
 			return mz0380_signal_follow_mode(dev, live);
 		return MZ0380_SIGNAL_MONITOR_MS;
 	}
@@ -558,6 +593,7 @@ static bool mz0380_cadence_suspect(struct mz0380_dev *dev)
 	    time_before(now, dev->cadence_next_measure))
 		return false;
 
+	dev->cadence_off_start = dev->cadence_off_since;
 	dev->cadence_off_since = 0;
 	dev->cadence_measures++;
 	dev_info(&dev->pci->dev,
@@ -673,7 +709,7 @@ static unsigned long mz0380_signal_monitor_step(struct mz0380_dev *dev)
 			 MZ0380_CADENCE_BACKOFF_MS / 1000);
 		return MZ0380_SIGNAL_MONITOR_MS;
 	}
-	return mz0380_signal_check_pipeline(dev, &live);
+	return mz0380_signal_check_pipeline(dev, &live, cadence);
 }
 
 static void mz0380_signal_recovery_work_fn(struct work_struct *work)

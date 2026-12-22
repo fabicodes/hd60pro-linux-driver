@@ -260,9 +260,12 @@ keyframe.
 
 A source that changes only its frame rate - a 60 Hz device swapped for a 30 Hz
 one, or a 60 -> 50 Hz switch that keeps the HDMI link up - is followed without
-the application doing anything: once the new mode has held for about four
-seconds the driver restarts the card's encoder for it, and the picture
-returns a few seconds later. On the HD60 Pro each such restart is one encoder
+the application doing anything: the driver restarts the card's encoder for
+the new mode, and the picture returns a few seconds later. After a link drop
+it first waits for the new mode to hold for about four seconds. A switch that
+keeps the link up is noticed from the frame rate itself after about five
+seconds, during which the picture carries on; NO SIGNAL then shows only for
+the ~4 s the encoder restart takes. On the HD60 Pro each such restart is one encoder
 spawn, so the driver does it at most `mode_follow` times per load (4 by
 default). The MZ0381 has no such limit and follows every change. After the
 limit, or with `mode_follow=0` on either card, NO SIGNAL stays up until the
