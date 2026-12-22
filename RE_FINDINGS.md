@@ -16615,9 +16615,14 @@ Caveat: the idle lock read on a real loss clears `signal_locked`, which is what
 grants the once-per-loss acquisition re-arm, and the re-arm itself is refused
 while a pipeline runs (M74 guard in `mst3367_set_auto_position`). The next
 capture's monitor re-arms on its own first loss (rearm counter 2 on that
-endpoint). **Not yet checked:** the source returning while the encoder is
-detached and no capture runs - whether the query sees it before a capture
-starts.
+endpoint).
+
+**Checked later the same day** (port 4, a splitter output, with this build
+plus M272): a 3 s H.264 capture left the encoder detached, then the cable was
+pulled for ~9 s and replugged while no capture ran. QUERY_DV_TIMINGS, polled
+once a second: 1920x1080 / ok, then 9 x ENOLINK / "no signal", then
+1920x1080 / ok again from the first poll after the replug. The next capture
+reattached to the same encoder (no new spawn) and got 241 frames in 4 s.
 
 ## M272 (static, 2026-12-22): why STOP can take longer than 2 s, and the timeout that now covers it
 
