@@ -16537,3 +16537,26 @@ No -110 on any port. 1 s was enough on this run (it was sent 0.7 s after the
 ack before the fix, and 0.75-0.85 s was the boundary in the first run), so the
 3 s default leaves about 2 s of margin for the cost of one extra wait per
 endpoint and power-up.
+
+## M269 (hardware, 2026-12-22): 3-hour run, four endpoints streaming
+
+Cold-start build (M268) loaded after mains-off cycle #2. `longrun.sh 180 1`:
+port 1 (Fire TV stick, 1080p59.94 + stereo audio) H.264 + ALSA `hw:1,0` into
+rotating 5-min mkv segments with ffmpeg 8; ports 2-4 (no source) raw YUV420 to
+null at the same time, on the NO SIGNAL picture.
+
+| What | Result |
+|---|---|
+| Port 1 H.264 | 647,346 frames in 10,800 s (59.94 fps x 10,800 s = 647,353), 0 dropped |
+| Port 1 audio | 0 overruns, 0 empty slots, 0 fifo drops; ffmpeg 0 ALSA xruns |
+| Last two segments | video 300.033 / 299.799 s, audio 300.032 / 299.799 s: A/V equal to 1 ms; no silence; stereo content (L/R correlation 0.6-0.86) |
+| Ports 2-4 raw | 21,429 frames each = 2 fps NO SIGNAL for 3 h, no errors |
+| Kernel | 0 warnings, no mz0380 messages after the starts |
+| Host memory | flat (11.9-12.3 GB available over the run) |
+
+Open: when the run took over, STOP_STREAMING on ports 2 and 3 returned -110
+after 2 s. Those encoders had been started by `force_start=1` without a source
+(the cold test) and had idled ~8 min under `persistent_h264`; the next start on
+both (placeholder only) was fine. Whether such an encoder ignores STOP, and
+whether it still holds one of the card's encoder spawns, is not known yet.
+`force_start` is diagnostic only.
