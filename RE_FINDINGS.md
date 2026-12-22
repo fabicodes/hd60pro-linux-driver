@@ -16521,6 +16521,19 @@ first run; later runs find them cached.
 
 Fix: when SET_VIC took longer than 1.5 s, wait `cold_settle_ms` (default
 3000) before SET_ENC. Warm starts (SET_VIC ~0.5 s) are unchanged - verified:
-508 ms ack, no wait, 241 frames in 4 s. **Not yet validated on a cold card**:
-next mains-off cycle, all four first starts with the default, one with
-`cold_settle_ms=1000` as a margin probe (`cold2.sh`).
+508 ms ack, no wait, 241 frames in 4 s.
+
+Validated on a cold card (2026-12-22, mains-off cycle #2, first start 304 s
+after boot, 4-s H.264 captures):
+
+| Port | Source | cold_settle_ms | SET_VIC ack | First start | Second start |
+|---|---|---|---|---|---|
+| 4 | 1080p60 | 3000 | 2299 ms | encoder started, 241 frames | 241 frames |
+| 3 | none (`force_start`) | 3000 | 2291 ms | encoder started, NO SIGNAL picture | same |
+| 2 | none (`force_start`) | 3000 | 2314 ms | encoder started, NO SIGNAL picture | same |
+| 1 | 1080p60 | 1000 | 2310 ms | encoder started, 241 frames | 241 frames |
+
+No -110 on any port. 1 s was enough on this run (it was sent 0.7 s after the
+ack before the fix, and 0.75-0.85 s was the boundary in the first run), so the
+3 s default leaves about 2 s of margin for the cost of one extra wait per
+endpoint and power-up.
