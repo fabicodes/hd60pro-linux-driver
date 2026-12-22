@@ -16676,3 +16676,35 @@ ret=0 instead of -110.
 
 No lasting harm was observed: the two endpoints that saw the -110 later
 started new encoders (SET_VIC acked in ~0.5 s) and ran H.264 at 60 fps.
+
+## M273 (2026-12-22): four ports, H.264 + audio, two hours
+
+The M271 build, all four endpoints capturing at once for 7212 s with ffmpeg 8:
+each port H.264 from its `/dev/videoN` plus its own ALSA card into rotating
+5-minute mkv segments. Sources: port 1 a Fire TV stick (1280x720p59.94, video
+playing), port 2 a laptop (1920x1080p60, music), ports 3 and 4 one PC output
+through an HDMI splitter (1920x1080p60, a quiet 440 Hz tone).
+
+| port | H.264 frames | rate | dropped | audio events | empty / overrun / fifo drops | ALSA xruns |
+|---|---|---|---|---|---|---|
+| 1 | 430,254 | 59.91 fps (source 59.94) | 0 | 336,473 | 0 / 0 / 0 | 0 |
+| 2 | 319,156 until unplugged | 60.0 fps | 0 | 336,434 | 0 / 0 / 0 | 0 |
+| 3 | 430,669 | 59.97 fps | 0 | 336,468 | 0 / 0 / 0 | 0 |
+| 4 | 430,647 | 59.96 fps | 0 | 336,451 | 0 / 0 / 0 | 0 |
+
+No kernel warnings, no driver messages between the four encoder starts and
+the one signal loss below, host memory flat. The last three segments of each
+port, checked with ffprobe/astats:
+
+- port 1: 17,965-17,984 video frames per 300 s and real audio
+  (RMS -40 to -43 dB); one 3.8 s stretch of digital silence with the video
+  intact, which is the source (a pause in the stream).
+- ports 3 and 4: 17,984-18,016 frames per segment; the tone is present
+  (peak -64.7 dB), and both go silent at the same moment ~14:21:22 UTC for
+  the rest of the run. That is the PC moving the tone stream from its HDMI
+  sink to another audio device, not the card.
+- **port 2, unplugged mid-run** (operator disconnected the laptop at
+  5321 s): `HDMI signal lost; showing NO SIGNAL until it returns`, then the
+  placeholder at 595-596 frames per 300 s (1.98 fps) with digital silence,
+  and ffmpeg kept recording for the remaining 31 minutes without an error.
+  The other three ports were unaffected.
