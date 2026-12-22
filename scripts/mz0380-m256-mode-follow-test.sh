@@ -131,7 +131,7 @@ pgrep -x obs > /dev/null && { echo "OBS is running - close it first"; exit 1; }
 
 tally=$(scripts/mz0380-spawns.sh 2>/dev/null | sed -n 's/.*power cycle: \([0-9]*\).*/\1/p')
 echo "spawns this power cycle: ${tally:-unknown}; this test spends 3"
-if [ "${FORCE:-0}" != 1 ] && [ "${tally:-0}" -gt 5 ]; then
+if [ "${FORCE:-0}" != 1 ] && ! unlimited && [ "${tally:-0}" -gt 5 ]; then
 	echo "that would pass 8, where the card has wedged before. Power-cycle first, or FORCE=1."
 	exit 1
 fi

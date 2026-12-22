@@ -425,10 +425,12 @@ static int mz0380_log_status(struct file *file, void *priv)
 	v4l2_info(v4l2, "format: %p4cc %ux%u, %s\n", &fourcc,
 		  dev->capture.width, dev->capture.height,
 		  READ_ONCE(dev->streaming) ? "streaming" : "idle");
-	v4l2_info(v4l2, "encoder: %s%s, %u attachment(s), %u spawn(s) since load (the card survives 8-18 per power cycle)\n",
+	v4l2_info(v4l2, "encoder: %s%s, %u attachment(s), %u spawn(s) since load%s\n",
 		  READ_ONCE(dev->pipeline_running) ? "running" : "stopped",
 		  READ_ONCE(dev->no_signal_active) ? ", NO SIGNAL shown" : "",
-		  dev->pipeline_attach_count, dev->encoder_spawns);
+		  dev->pipeline_attach_count, dev->encoder_spawns,
+		  mz0380_spawn_unlimited(dev) ? "" :
+		  " (the card has wedged after 8-18 per power cycle)");
 	v4l2_info(v4l2, "frames: %llu raw, %llu H.264 delivered; %llu raw / %llu H.264 dropped for lack of a buffer\n",
 		  (unsigned long long)dev->raw_frames_delivered,
 		  (unsigned long long)dev->h264_frames_delivered,

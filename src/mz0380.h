@@ -99,11 +99,14 @@ struct mz0380_board {
 	const char *name;
 	unsigned int video_channels;	/* HDMI inputs this board exposes */
 	/*
-	 * M278: follow a source mode change as often as it happens; the
-	 * mode_follow parameter's per-load limit does not apply (0 still turns
-	 * following off).
+	 * M278/M279: no limit on encoder spawns is known for this board. The
+	 * HD60 Pro has wedged after 8-18 per power cycle (M169), so the driver
+	 * rations them there; where this is set, a source mode change is
+	 * followed as often as it happens (mode_follow's per-load limit does
+	 * not apply, 0 still turns following off) and the spawn warnings stay
+	 * quiet.
 	 */
-	bool mode_follow_unlimited;
+	bool spawn_unlimited;
 };
 
 struct mz0380_subid {
@@ -332,8 +335,9 @@ struct mz0380_dev {
 
 	/*
 	 * Card-side encoder pipeline, which outlives a VB2 consumer under
-	 * persistent_h264. Every SET_VIC forks a fresh tinyvenc on the card, and
-	 * the card wedges somewhere in 8-18 of those per POWER CYCLE (M169).
+	 * persistent_h264. Every SET_VIC forks a fresh tinyvenc on the card. The
+	 * HD60 Pro wedges somewhere in 8-18 of those per POWER CYCLE (M169); the
+	 * MZ0381 took 200 on one load (M278).
 	 */
 	u32 encoder_spawns;
 	bool pipeline_running;
@@ -465,6 +469,12 @@ extern unsigned int mz0380_aic_int_mode;
 
 extern const struct mz0380_board mz0380_boards[];
 extern const unsigned int mz0380_bcount;
+
+/* M279: false where a limit on encoder spawns is known (the HD60 Pro). */
+static inline bool mz0380_spawn_unlimited(const struct mz0380_dev *dev)
+{
+	return mz0380_boards[dev->board].spawn_unlimited;
+}
 extern const struct mz0380_subid mz0380_subids[];
 extern const unsigned int mz0380_idcount;
 extern struct mutex mz0380_devlist_lock;

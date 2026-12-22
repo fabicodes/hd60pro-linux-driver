@@ -24,7 +24,7 @@ MODULE_PARM_DESC(raw_deliver,
 bool mz0380_persistent_h264 = true;
 module_param_named(persistent_h264, mz0380_persistent_h264, bool, 0444);
 MODULE_PARM_DESC(persistent_h264,
-		 "keep the card's encoder running between captures (default 1). Each restart spends one of the 8-18 encoder spawns the card survives per power cycle; leave this on");
+		 "keep the card's encoder running between captures (default 1). Each restart costs ~3 s of NO SIGNAL and one encoder spawn, and the HD60 Pro has wedged after 8-18 of those per power cycle (no limit is known on the MZ0381); leave this on");
 
 bool mz0380_stream_without_signal = true;
 module_param_named(stream_without_signal, mz0380_stream_without_signal, bool, 0644);

@@ -10,7 +10,7 @@
 # sit behind it - opened /dev/video0 the moment the module created it.
 #
 # That is not a curiosity. It costs encoder spawns out of a budget of 8-18 per
-# power cycle, it makes a capture fail for a reason that looks like a driver
+# power cycle on an HD60 Pro (no limit is known on the MZ0381, M278), it makes a capture fail for a reason that looks like a driver
 # defect, and two consumers contending is a live candidate for M232's silent
 # persistent encoder: 20 attachments with the pipeline running and VB2 detached
 # is what contention looks like from inside the driver.

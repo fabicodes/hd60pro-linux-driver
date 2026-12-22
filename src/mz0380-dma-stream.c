@@ -9,8 +9,9 @@
  *
  * Every value below was a module parameter while it was being found; the
  * constants are the values every hardware run since M216 used. SET_VIC forks
- * a fresh encoder process on the card, and the card survives only 8-18 of
- * those per power cycle, so nothing here is ever retried.
+ * a fresh encoder process on the card, and the HD60 Pro survives only 8-18 of
+ * those per power cycle, so nothing here is ever retried. (The MZ0381 took
+ * 200 on one load, M278; the sequence is the same for both.)
  */
 
 #include "mz0380-dma-internal.h"
@@ -234,7 +235,8 @@ static int mz0380_stream_set_vic(struct mz0380_dev *dev, u32 fps,
 	 * successes would under-report exactly when the card is in trouble.
 	 */
 	dev->encoder_spawns++;
-	if (dev->encoder_spawns == MZ0380_SPAWN_WARN)
+	if (dev->encoder_spawns == MZ0380_SPAWN_WARN &&
+	    !mz0380_spawn_unlimited(dev))
 		dev_warn(&dev->pci->dev,
 			 "%u encoder spawns since load - the card has wedged in the 8-18 range before (recovery is a mains-off cold boot). The budget is per POWER CYCLE: scripts/mz0380-spawns.sh has the running total\n",
 			 dev->encoder_spawns);

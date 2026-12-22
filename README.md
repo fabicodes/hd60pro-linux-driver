@@ -212,14 +212,20 @@ cat /proc/mz0380-state
 
 ## The encoder spawn budget
 
-**Read this before experimenting.** Every capture start that has to (re)start
-the card's encoder forks a new encoder process on the card, and the card's
-firmware stops answering after somewhere between **8 and 18** of those per
-power cycle. A wedged card shows no picture and its commands time out; only
-removing power fully - the PSU switch or the mains plug, not a reboot -
-brings it back.
+**Read this before experimenting on an HD60 Pro.** Every capture start that
+has to (re)start the card's encoder forks a new encoder process on the card,
+and the HD60 Pro's firmware has stopped answering after somewhere between
+**8 and 18** of those per power cycle. A wedged card shows no picture and its
+commands time out; only removing power fully - the PSU switch or the mains
+plug, not a reboot - brings it back.
 
-The driver is built around this:
+The YUAN MZ0381 shows no such limit: 200 encoder restarts in a row on one
+load all worked, and its Windows driver restarts the encoder on every source
+mode change without counting. On it, a restart costs only the ~3 s the
+encoder takes to start.
+
+The driver is built around the HD60 Pro's limit, which also saves those
+seconds on the MZ0381:
 
 - The encoder keeps running between captures (`persistent_h264=1`). Closing and
   reopening an application, or OBS hiding and showing a source, costs nothing.
@@ -233,9 +239,9 @@ The driver is built around this:
 
 `/proc/mz0380-state` (`enc spawns`) and `v4l2-ctl --log-status` show the count
 since the module was loaded; `scripts/mz0380-spawns.sh` keeps a running total
-per power cycle. Applications that retry a failing capture in a loop can burn
-through the budget in seconds - which is why OBS should not *deactivate* the
-source when it is hidden.
+per power cycle. On an HD60 Pro, applications that retry a failing capture in a
+loop can burn through the budget in seconds - which is why OBS should not
+*deactivate* the source when it is hidden.
 
 ## Formats and frame rates
 
@@ -327,8 +333,8 @@ only `DMAR-IR` lines and no `DMAR: IOMMU enabled`). Or keep `iommu=pt` and switc
 [Keeping `iommu=pt`](#keeping-iommupt).
 
 **`card handshake failed` or commands time out (`-110`)** - the card's
-firmware is not answering: it is wedged (see the spawn budget) or still
-booting. Remove power fully, then try again.
+firmware is not answering: it is wedged (on an HD60 Pro, see the spawn
+budget) or still booting. Remove power fully, then try again.
 
 **Picture shows NO SIGNAL with a source connected** - check
 `v4l2-ctl -d "$NODE" --query-dv-timings`. If it reports no link, the source is

@@ -3,8 +3,9 @@
 #
 # Why this exists
 # ---------------
-# The card wedges for good somewhere in the 8-18 encoder-spawn range and the
-# only reliable recovery is removing slot power. NEXT_SESSION_START's first
+# The HD60 Pro wedges for good somewhere in the 8-18 encoder-spawn range and
+# the only reliable recovery is removing slot power. (The MZ0381 shows no such
+# limit, M278; the verdict below says so when it is the loaded card.) NEXT_SESSION_START's first
 # open question is whether M157's vic_fast_kill=0 moves that cliff, and it
 # names the evidence exactly:
 #
@@ -73,7 +74,11 @@ writable_or_die() {
 
 verdict() {
 	local n=$1
-	if [ "$n" -ge 18 ]; then
+	# M279: the driver says when the loaded card has no known limit.
+	if grep -q "enc spawns.*no limit known" "$STATE" 2>/dev/null; then
+		echo "  This card has no known spawn limit (the MZ0381 passed 200 on one load, M278);"
+		echo "  the 8-18 wedge range is the HD60 Pro's."
+	elif [ "$n" -ge 18 ]; then
 		echo "  PAST 18 on this power cycle without a wedge - that is M157's answer:"
 		echo "  vic_fast_kill=0 moved the cliff. Record it in RE_FINDINGS."
 	elif [ "$n" -ge 8 ]; then

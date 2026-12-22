@@ -41,7 +41,7 @@ const struct mz0380_board mz0380_boards[] = {
 		 * counts nothing (FUN_000b5650 "[FIRMWARE RESET]"), and 200
 		 * back-to-back encoder restarts on one load never wedged.
 		 */
-		.mode_follow_unlimited = true,
+		.spawn_unlimited = true,
 	},
 };
 const unsigned int mz0380_bcount = ARRAY_SIZE(mz0380_boards);

@@ -16942,3 +16942,27 @@ switches 20 s apart:
 
 All 8 followed, each measured 10-12 s after the previous encoder started;
 ffmpeg reported no drops.
+
+## M279 (2026-12-22): the 8-18 spawn texts are the HD60 Pro's
+
+After M278 the driver still told every card that it survives only 8-18
+encoder spawns per power cycle: a kernel warning at the 8th spawn of a load
+("the card has wedged in the 8-18 range before"), the `VIDIOC_LOG_STATUS`
+encoder line (OBS asks for it at every start), the `enc spawns` line in
+`/proc/mz0380-state`, and the `persistent_h264` description. On the MZ0381
+that is wrong (200 on one load, M278), and the warning fired during that very
+run.
+
+M278's board flag `mode_follow_unlimited` becomes `spawn_unlimited`, a
+statement about the card rather than about one feature, with the helper
+`mz0380_spawn_unlimited()`. Where it is set (the MZ0381), mode following has
+no per-load limit as before, the 8th-spawn warning is not printed, the status
+dump leaves out the 8-18 remark, and `/proc/mz0380-state` says "no limit known
+on this card; 200 on one load passed, M278". The HD60 Pro's texts are
+unchanged apart from naming the card. `scripts/mz0380-spawns.sh` gives an
+MZ0381 verdict instead of "inside the wedge range" when the loaded card has no
+known limit (checked against both state lines), the M256 test script no
+longer refuses to run on the spawn tally on such a card, and the README's
+spawn budget section names the HD60 Pro.
+
+Built without warnings; not yet run on the card (the test host was off).

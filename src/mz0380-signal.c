@@ -292,16 +292,11 @@ static bool mz0380_mode_fits_capture(struct mz0380_dev *dev,
 	return mz0380_size_followable(dev, live);
 }
 
-static bool mz0380_mode_follow_unlimited(const struct mz0380_dev *dev)
-{
-	return mz0380_boards[dev->board].mode_follow_unlimited;
-}
-
 static bool mz0380_mode_follow_used_up(const struct mz0380_dev *dev)
 {
 	if (!mz0380_mode_follow)
 		return true;
-	return !mz0380_mode_follow_unlimited(dev) &&
+	return !mz0380_spawn_unlimited(dev) &&
 	       dev->mode_follow_restarts >= mz0380_mode_follow;
 }
 
@@ -354,7 +349,7 @@ static unsigned long mz0380_signal_follow_mode(struct mz0380_dev *dev,
 {
 	dev->follow_timing = false;
 	dev->mode_follow_restarts++;
-	if (mz0380_mode_follow_unlimited(dev))
+	if (mz0380_spawn_unlimited(dev))
 		dev_info(&dev->pci->dev,
 			 "HDMI source held %ux%u%c@%u for %ums; restarting the encoder for it (automatic restart %u of this load)\n",
 			 live->bt.width, live->bt.height,

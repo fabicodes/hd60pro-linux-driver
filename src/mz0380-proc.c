@@ -79,8 +79,11 @@ static void mz0380_state_pipeline(struct seq_file *m, struct mz0380_dev *dev)
 	 * M169: the number that decides whether the next hardware run is safe.
 	 * Per load - scripts/mz0380-spawns.sh accumulates it per power cycle.
 	 */
-	seq_printf(m, "  enc spawns : %u since insmod (HD60 Pro: wedge reported at 8-18 per power cycle; an MZ0381 EP passed 20+, M263)\n",
-		   dev->encoder_spawns);
+	seq_printf(m, "  enc spawns : %u since insmod (%s)\n",
+		   dev->encoder_spawns,
+		   mz0380_spawn_unlimited(dev) ?
+		   "no limit known on this card; 200 on one load passed, M278" :
+		   "HD60 Pro: wedge reported at 8-18 per power cycle");
 	seq_printf(m, "  pipeline   : %s, VB2 %s, %u attachment(s), %u cached SPS/PPS bytes%s%s\n",
 		   READ_ONCE(dev->pipeline_running) ? "running" : "stopped",
 		   READ_ONCE(dev->streaming) ? "attached" : "detached",
@@ -201,7 +204,7 @@ static void mz0380_state_receiver(struct seq_file *m, struct mz0380_dev *dev)
 	seq_printf(m, "  rearms     : %llu MST3367 AUTO_POSITION re-arms (only on real lock loss since M233)\n",
 		   (unsigned long long)dev->mst_rearms);
 	/* M256: the count that says a mode change was followed, and what is left. */
-	if (mz0380_boards[dev->board].mode_follow_unlimited)
+	if (mz0380_spawn_unlimited(dev))
 		seq_printf(m, "  mode follow: %u automatic encoder restart(s) after a source mode change (%s)%s\n",
 			   dev->mode_follow_restarts,
 			   mz0380_mode_follow ? "no limit on this card" : "off: mode_follow=0",

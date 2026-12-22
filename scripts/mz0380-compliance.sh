@@ -3,7 +3,8 @@
 #
 # ZERO encoder spawns - this never streams, so it is free to re-run as often as
 # you like. That matters: conformance is the one test in this tree that costs
-# nothing against a spawn budget of 8-18 per power cycle.
+# nothing against a spawn budget of 8-18 per power cycle (HD60 Pro; the MZ0381
+# has no known limit, M278).
 #
 # Baseline: 148 tests. M170 was 132/16. M171 fixed the control-range,
 # readbuffers and DV-timings-contract defects and took it to 142/6. M172 fixes
