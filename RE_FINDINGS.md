@@ -16579,3 +16579,42 @@ returned ENOLINK although `/proc/mz0380-state` already showed the 720p source;
 it returned 1280x720 once the new capture ran. An application that queries the
 timings on the SOURCE_CHANGE event before restarting may see "no link" for that
 moment.
+
+## M271 (hardware, 2026-12-22): source reports no longer trust a silent detached encoder
+
+M270's minor finding, explained. With `persistent_h264` the encoder keeps
+running after the application stops (VB2 detached), and the receiver monitor
+stops with the capture. QUERY_DV_TIMINGS and `mz0380_source_present`
+(ENUMINPUT status, V4L2_CID_DV_RX_POWER_PRESENT) then judged the source by the
+detached encoder's frame clock alone (`mz0380_detached_source_lost`, M247). But
+an encoder set up for 1080p goes just as quiet when the source switches to 720p
+as when the cable is pulled, so after a resolution change every report said
+"no link" until the next capture - exactly when an application would ask
+what to renegotiate to.
+
+Fix: the cached state is used only while a capture runs or the detached encoder
+still delivers frames. A silent detached encoder falls through to the idle
+path, which reads the lock byte and measures (as STREAMON does anyway before
+it replaces the pipeline).
+
+Reproducer (a local test script): a 3-s capture leaves the encoder
+detached, then card GPIO 0 is driven low on that endpoint, which stops the
+frames while the source stays locked (M267's stall method). Fire TV, 720p60:
+
+| State | Before | After |
+|---|---|---|
+| detached, frames flowing | 1280x720, power_present 1 | 1280x720, status ok, power_present 1 |
+| detached, encoder silent | **ENOLINK, power_present 0** | **1280x720, status ok, power_present 1** |
+| GPIO released | 1280x720 | 1280x720 |
+
+A capture afterwards reattached to the running encoder (240 frames in 4 s,
+still 1 encoder spawn since load). Cable pulled while detached: ENOLINK and
+"no signal" (correct).
+
+Caveat: the idle lock read on a real loss clears `signal_locked`, which is what
+grants the once-per-loss acquisition re-arm, and the re-arm itself is refused
+while a pipeline runs (M74 guard in `mst3367_set_auto_position`). The next
+capture's monitor re-arms on its own first loss (rearm counter 2 on that
+endpoint). **Not yet checked:** the source returning while the encoder is
+detached and no capture runs - whether the query sees it before a capture
+starts.

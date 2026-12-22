@@ -327,17 +327,20 @@ bool mz0380_detached_source_lost(struct mz0380_dev *dev)
 }
 
 /*
- * Is a source there? While a capture or pipeline runs the cached state is
- * used (receiver traffic during a capture can perturb it, M74); otherwise one
- * lock-byte read answers it.
+ * Is a source there? While a capture runs, or a detached pipeline still
+ * delivers frames, the cached state is used (receiver traffic during a
+ * capture can perturb it, M74); otherwise one lock-byte read answers it. M271:
+ * that includes a silent detached pipeline, which a source in another mode
+ * leaves as quiet as an unplugged one.
  */
 static bool mz0380_source_present(struct mz0380_dev *dev)
 {
 	bool locked;
 
-	if (READ_ONCE(dev->streaming) || READ_ONCE(dev->pipeline_running))
-		return READ_ONCE(dev->signal_locked) &&
-		       !mz0380_detached_source_lost(dev);
+	if (READ_ONCE(dev->streaming) ||
+	    (READ_ONCE(dev->pipeline_running) &&
+	     !mz0380_detached_source_lost(dev)))
+		return READ_ONCE(dev->signal_locked);
 	if (mz0380_signal_idle_lock(dev, &locked))
 		return READ_ONCE(dev->signal_locked);
 	return locked;

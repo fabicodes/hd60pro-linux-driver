@@ -604,12 +604,18 @@ int mz0380_query_dv_timings(struct file *file, void *fh,
 	 * Do not drive the receiver while video is flowing: OBS issues this
 	 * periodically from the thread that recycles buffers, and a live
 	 * measurement stalls that recycling. The monitor owns the receiver
-	 * then, and a detached pipeline's frame clock says whether the source
-	 * is still there.
+	 * then, and a detached pipeline that still delivers frames proves the
+	 * cached mode.
+	 *
+	 * M271: a silent detached pipeline proves nothing - an encoder set up
+	 * for 1080p goes just as quiet when the source switches to 720p as when
+	 * the cable is pulled, and with no capture the monitor is not running
+	 * to tell the two apart. Measure as if idle; STREAMON would anyway.
 	 */
-	if (READ_ONCE(dev->streaming) || READ_ONCE(dev->pipeline_running)) {
-		if (!dev->signal_locked || !dev->have_last_good ||
-		    mz0380_detached_source_lost(dev)) {
+	if (READ_ONCE(dev->streaming) ||
+	    (READ_ONCE(dev->pipeline_running) &&
+	     !mz0380_detached_source_lost(dev))) {
+		if (!dev->signal_locked || !dev->have_last_good) {
 			*t = mz0380_no_signal;
 			return -ENOLINK;
 		}
