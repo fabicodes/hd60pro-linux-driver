@@ -16540,7 +16540,7 @@ endpoint and power-up.
 
 ## M269 (hardware, 2026-12-22): 3-hour run, four endpoints streaming
 
-Cold-start build (M268) loaded after mains-off cycle #2. `longrun.sh 180 1`:
+Cold-start build (M268) loaded after mains-off cycle #2. A 3-hour run:
 port 1 (Fire TV stick, 1080p59.94 + stereo audio) H.264 + ALSA `hw:1,0` into
 rotating 5-min mkv segments with ffmpeg 8; ports 2-4 (no source) raw YUV420 to
 null at the same time, on the NO SIGNAL picture.
