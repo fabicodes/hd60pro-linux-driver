@@ -424,6 +424,82 @@ static unsigned long mz0380_signal_silent(struct mz0380_dev *dev,
 }
 
 /*
+ * M274: does the encoder's frame cadence say the source changed its rate?
+ *
+ * The monitor leaves a receiver alone while frames arrive (a live frame is
+ * the strongest evidence, and M233 showed what re-arming mid-capture does),
+ * so a 60 -> 50 Hz switch that keeps the link up was never measured: the
+ * frames came at 50 and the driver kept reporting 60. The card delivers one
+ * completion per source frame, so the cadence is a free measurement of the
+ * source rate. If it stays more than 10 % off the encoder's mode for
+ * MZ0380_CADENCE_HOLD_MS, one passive receiver measurement decides; the M256
+ * mode-follow path acts on what it finds. A measurement that finds the old
+ * mode (the cadence was off for another reason) is not repeated for
+ * MZ0380_CADENCE_BACKOFF_MS.
+ *
+ * What happens with a confirmed new rate is mz0380_signal_check_pipeline's
+ * business, not this function's: today the encoder is replaced for it (one
+ * spawn, a few seconds of NO SIGNAL, as after a link drop). Reporting the new
+ * rate without a restart would be a different policy at that point.
+ *
+ * Called only while frames arrive on a settled pipeline; every other monitor
+ * path restarts the window.
+ */
+static bool mz0380_cadence_suspect(struct mz0380_dev *dev)
+{
+	unsigned long now = jiffies;
+	u64 frames = READ_ONCE(dev->cadence_frames);
+	u32 expect = dev->pipeline_source_fps * 1000;
+	unsigned int ms;
+	bool off;
+
+	if (!dev->cadence_base_stamp) {
+		dev->cadence_base_stamp = now;
+		dev->cadence_base_frames = frames;
+		return false;
+	}
+	ms = jiffies_to_msecs(now - dev->cadence_base_stamp);
+	if (ms < MZ0380_CADENCE_WINDOW_MS)
+		return false;
+	dev->cadence_mfps = div_u64((frames - dev->cadence_base_frames) *
+				    1000000, ms);
+	dev->cadence_base_stamp = now;
+	dev->cadence_base_frames = frames;
+
+	/* A frame divisor makes the encoder skip source frames by design. */
+	if (!expect || (!READ_ONCE(dev->deliver_raw) &&
+			mz0380_h264_frame_divisor)) {
+		dev->cadence_off_since = 0;
+		return false;
+	}
+	off = abs((int)dev->cadence_mfps - (int)expect) > expect / 10;
+	if (!off) {
+		dev->cadence_off_since = 0;
+		return false;
+	}
+	if (!dev->cadence_off_since) {
+		dev->cadence_off_since = now;
+		return false;
+	}
+	if (time_before(now, dev->cadence_off_since +
+			msecs_to_jiffies(MZ0380_CADENCE_HOLD_MS)) ||
+	    time_before(now, dev->cadence_next_measure))
+		return false;
+
+	dev->cadence_off_since = 0;
+	dev->cadence_next_measure = now +
+		msecs_to_jiffies(MZ0380_CADENCE_BACKOFF_MS);
+	dev->cadence_measures++;
+	dev_info(&dev->pci->dev,
+		 "frames arrive at %u.%02u fps but the encoder runs %ux%u%c@%u; measuring the HDMI source\n",
+		 dev->cadence_mfps / 1000, dev->cadence_mfps % 1000 / 10,
+		 dev->pipeline_source_width, dev->pipeline_source_height,
+		 dev->pipeline_source_interlaced ? 'i' : 'p',
+		 dev->pipeline_source_fps);
+	return true;
+}
+
+/*
  * One receiver monitor step. Returns the delay to the next one, or 0 when
  * streaming ended underneath it.
  */
@@ -435,6 +511,7 @@ static unsigned long mz0380_signal_monitor_step(struct mz0380_dev *dev)
 	bool recovering = READ_ONCE(dev->signal_recovering);
 	bool pending = READ_ONCE(dev->pipeline_reconfigure_pending);
 	struct v4l2_dv_timings live;
+	bool cadence = false;
 	bool locked;
 	int ret;
 
@@ -443,10 +520,17 @@ static unsigned long mz0380_signal_monitor_step(struct mz0380_dev *dev)
 	 * let the monitor touch the receiver while one arrived recently.
 	 * Reattachment and active recovery bypass this so one fresh receiver
 	 * measurement still gates the switch away from the placeholder.
+	 * M274: so does a frame cadence that no longer fits the mode.
 	 */
 	if (running && last && !recovering && !pending &&
-	    time_before(jiffies, last + stall))
-		return MZ0380_SIGNAL_MONITOR_MS;
+	    time_before(jiffies, last + stall)) {
+		cadence = mz0380_cadence_suspect(dev);
+		if (!cadence)
+			return MZ0380_SIGNAL_MONITOR_MS;
+	} else {
+		dev->cadence_base_stamp = 0;
+		dev->cadence_off_since = 0;
+	}
 
 	ret = mz0380_mst3367_read_lock(dev, &locked, false);
 	if (!READ_ONCE(dev->streaming))
@@ -471,7 +555,7 @@ static unsigned long mz0380_signal_monitor_step(struct mz0380_dev *dev)
 		return mz0380_signal_silent(dev, last);
 
 	/* A healthy configured pipeline needs no full multi-register read. */
-	if (!recovering && running && !pending)
+	if (!recovering && running && !pending && !cadence)
 		return MZ0380_SIGNAL_MONITOR_MS;
 	if (!recovering && !running &&
 	    (READ_ONCE(dev->pipeline_start_failed) || pending))
@@ -498,6 +582,19 @@ static unsigned long mz0380_signal_monitor_step(struct mz0380_dev *dev)
 
 	if (!running)
 		return mz0380_signal_start_pipeline(dev, &live);
+	/*
+	 * M274: a cadence check that finds the encoder's mode changes nothing:
+	 * the frames were live all along, so H.264 must not be sent back to
+	 * waiting for an IDR as after a recovery.
+	 */
+	if (cadence && mz0380_pipeline_matches_signal(dev, &live)) {
+		dev_info(&dev->pci->dev,
+			 "HDMI source still %ux%u%c@%u; frame cadence check backs off for %u s\n",
+			 live.bt.width, live.bt.height,
+			 live.bt.interlaced ? 'i' : 'p', mz0380_source_fps(&live),
+			 MZ0380_CADENCE_BACKOFF_MS / 1000);
+		return MZ0380_SIGNAL_MONITOR_MS;
+	}
 	return mz0380_signal_check_pipeline(dev, &live);
 }
 

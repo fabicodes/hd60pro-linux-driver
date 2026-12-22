@@ -16722,3 +16722,51 @@ port, checked with ffprobe/astats:
   placeholder at 595-596 frames per 300 s (1.98 fps) with digital silence,
   and ffmpeg kept recording for the remaining 31 minutes without an error.
   The other three ports were unaffected.
+
+## M274 (hardware, 2026-12-22): a rate change that keeps the link up is now followed
+
+The handoff's "stale frame rate" item, reproduced first on the M272 build:
+port 1 (Fire TV stick, raw 1280x720p60 into ffplay), the stick switched to
+720p50 without dropping the link. Frames arrived at 50.2 fps (502 in 10 s)
+while QUERY_DV_TIMINGS, G_PARM and `/proc/mz0380-state` all kept saying
+60 fps. Cause: the receiver monitor deliberately never touches the receiver
+while frames arrive (`mz0380_signal_monitor_step`'s first early return - a
+live frame is the strongest evidence, and M233 showed what re-arming
+mid-capture does), so nothing ever measured the new mode. The receiver can
+tell the two modes apart (720p50 and 720p60 share the 74.25 MHz pixel clock
+but differ in htotal, 1980 vs 1650).
+
+**Fix.** The drain counts encoder completions (`cadence_frames`, one per
+source frame). In that early-return branch the monitor turns the count into a
+rate over 2 s windows; if it stays more than 10 % off the encoder's mode for
+3 s, one passive receiver measurement runs (the same read the M247 pending
+re-check does; the M74 guard still blocks any AUTO_POSITION write). What
+follows is the existing M256 path: a new rate at the same size is "pending",
+has to hold for 4 s, then the encoder is replaced (one spawn, counted against
+`mode_follow`). A measurement that finds the old mode logs it and backs off
+for 30 s, without sending H.264 back to waiting for an IDR. Not checked with an
+H.264 frame divisor (the cadence is skipped there: the encoder drops frames by
+design). A 24 <-> 25 Hz switch (4 %) stays below the threshold.
+
+The response is a policy choice made in `mz0380_signal_check_pipeline`, not
+in the detector: reporting the new rate without replacing the encoder (no
+spawn, no gap, but H.264 keeps its 60 fps rate control and VUI timing) would
+be a change at that point only.
+
+Hardware, 720p50 -> 720p60 on port 1 with this build, raw into ffplay:
+
+```
+25077.25 frames arrive at 60.01 fps but the encoder runs 1280x720p@50; measuring the HDMI source
+25077.44 HDMI signal: 1280x720p@60
+25077.44 HDMI source changed to 1280x720p@60 (encoder runs 1280x720p@50); NO SIGNAL while it settles, then the encoder restarts for it
+25081.84 HDMI source held 1280x720p@60 for 4397ms; restarting the encoder for it (automatic restart 1 of 4, one encoder spawn)
+25083.03 encoder stopped (ret=0) after 4 attachment(s); ...
+25085.50 SET_VIC #2 (fw=7 vi=6 1280x720@60 in 1280x720): acked after 517 ms
+25086.02 encoder started: 1280x720p@60 -> raw, encoder spawn 2 since load
+```
+
+Afterwards the timings, G_PARM and the state file say 60 fps, and the cadence
+reads 60.01 fps. The application kept running throughout. The picture
+stopped for about 4 s around the encoder replacement (no frames between the
+STOP and the new encoder; the raw placeholder was not shown, 0 raw NO SIGNAL
+frames), which the operator saw as "video stopped for a short moment".

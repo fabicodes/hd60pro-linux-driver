@@ -510,6 +510,8 @@ static void
 mz0380_drain_frame_snapshot(struct mz0380_dev *dev,
 			    const struct mz0380_frame_event *snapshot)
 {
+	/* M274: the cadence the receiver monitor compares with the mode. */
+	WRITE_ONCE(dev->cadence_frames, dev->cadence_frames + 1);
 	if (!READ_ONCE(dev->deliver_raw)) {
 		mz0380_drain_h264_snapshot(dev, snapshot);
 		return;

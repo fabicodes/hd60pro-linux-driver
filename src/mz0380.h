@@ -66,6 +66,9 @@
 #define MZ0380_UNSUPPORTED_RETRY_MS	3000	/* a locked mode we cannot capture */
 #define MZ0380_PENDING_RECHECK_MS	2000	/* replacement pending, still live */
 #define MZ0380_MODE_FOLLOW_SETTLE_MS	4000	/* a new mode must hold this long  */
+#define MZ0380_CADENCE_WINDOW_MS	2000	/* M274: frame-rate window         */
+#define MZ0380_CADENCE_HOLD_MS		3000	/* M274: off-rate before a read    */
+#define MZ0380_CADENCE_BACKOFF_MS	30000	/* M274: after a read, wait this   */
 #define MZ0380_CARD_READY_TIMEOUT_MS	15000	/* CMD_INIT retries after boot     */
 #define MZ0380_NO_SIGNAL_FPS		2
 /* A raw frame this recent means the source is live; no placeholder needed. */
@@ -285,6 +288,18 @@ struct mz0380_dev {
 	unsigned long follow_since;
 	bool follow_timing;
 	u32 mode_follow_restarts;	/* automatic replacements, per load */
+	/*
+	 * M274: the encoder's frame cadence, a rate change the link survives.
+	 * cadence_frames counts encoder completions (drain side); the rest is
+	 * the monitor's window over it.
+	 */
+	u64 cadence_frames;
+	u64 cadence_base_frames;
+	unsigned long cadence_base_stamp;
+	unsigned long cadence_off_since;	/* 0: cadence matches */
+	unsigned long cadence_next_measure;	/* back-off after a check */
+	u32 cadence_mfps;			/* last window, millihertz */
+	u32 cadence_measures;			/* receiver reads it caused */
 	u32 signal_recovery_attempts;
 	bool signal_recovering;
 	bool signal_lost_reported;
