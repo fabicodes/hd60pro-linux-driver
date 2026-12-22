@@ -16618,3 +16618,61 @@ capture's monitor re-arms on its own first loss (rearm counter 2 on that
 endpoint). **Not yet checked:** the source returning while the encoder is
 detached and no capture runs - whether the query sees it before a capture
 starts.
+
+## M272 (static, 2026-12-22): why STOP can take longer than 2 s, and the timeout that now covers it
+
+M269's open item: STOP_STREAMING returned -110 after 2 s on two endpoints whose
+encoders had been started with `force_start=1` and never had an input. The
+next start on both was fine. Static analysis of the card side, binaries taken
+from this card's flash dump (JFFS2 at 0xA00000; `video_capture_mgr`,
+`tinyvenc7` 321423 bytes, `libtk_video_capture_hd.so.0.0.1`), Ghidra 12.1.4.
+
+**video_capture_mgr acknowledges STOP (op 7) only after the encoder is gone**
+(handler at 0x93c4-0x9530, the `fast_kill != 1` branch the driver uses):
+
+1. `echo '0' > /sys/vpl_pciep/hready`, `killall -9 capture_app_infinite`,
+   `killall -9 capture_audio_8ch`, `killall -INT tinyvenc5`,
+   `killall -INT tinyvenc7`, `killall sh` - six `system()` calls, about 1.2 s
+   on the card (a normal STOP takes 1.2 s in the driver log);
+2. `kill(pid, 0)` every 10 ms, at most 200 times (2 s), on the pid from
+   `/tmp/pid_video_running`;
+3. on timeout: `killall -9 tinyvenc5`, `killall -9 tinyvenc7`,
+   `echo 3 > /proc/sys/vm/drop_caches`;
+4. then the acknowledgement.
+
+So an encoder that does not exit on SIGINT is acknowledged after roughly
+3.3-3.6 s, and the driver gave up at 2 s. vcm is single-threaded: the next
+command (the new encoder's SET_VIC) is served only after that, and the late
+STOP answer can complete the wait of whichever command the driver sent in the
+meantime - the M268 failure shape (SET_ENC sent too early is dropped).
+
+**tinyvenc7's SIGINT handler** (`sig_kill`, 0x1045c): clears `is_running_` and
+`fake_frame_loop`, sets `video_force_stop`, then `pthread_join`s the
+`fake_frame_process` thread if it was created, then `TK_VideoCap_Exit` (sets an
+exit flag) and `TK_VideoCap_Release` (joins the capture thread), MMA release,
+`exit(0)`.
+
+- The capture thread (`process` in libtk_video_capture_hd) waits in
+  `VideoCap_Sleep` with a timeout and checks the exit flag after every timeout
+  (`[yuan][Sleep] Force Release Done`), so it exits without input.
+- `fake_frame_process` is the card's own NO SIGNAL generator. Without a source
+  it runs DMA every frame (`TK_MMA_StartOneFrame`, `TK_H264Enc_ProcessOneFrame`,
+  `TK_MMA_ProcessOneFrame`, `TK_MMA_WaitOneFrameComplete`, none with a
+  timeout) and checks `fake_frame_loop` only between frames. `main` creates it
+  only if `preview_params_settings[10]` - mailbox byte 14, `fake_frame_off`
+  (M128) - is 0. The driver sends 1, so it should not exist, unless `main`
+  reaches that point before op 0x31 arrives.
+
+**Not resolved statically:** where exactly a never-locked encoder blocks on
+SIGINT. An encoder that had a source for minutes before it was unplugged
+stopped in 1.2 s (ret=0), so "no source" alone is not the condition.
+
+Fix: the three STOPs that wait for an answer (encoder stop, quiesce, the
+failed-start cleanup) now wait `MZ0380_STOP_TIMEOUT_MS` = 5000 ms, and a STOP
+that takes longer than 1.5 s or fails is logged with its duration. **Not yet
+validated on hardware**: an empty port, `force_start=1`, a short H.264 capture,
+then a raw capture (pipeline replacement) should log a STOP of ~3.3-3.6 s with
+ret=0 instead of -110.
+
+No lasting harm was observed: the two endpoints that saw the -110 later
+started new encoders (SET_VIC acked in ~0.5 s) and ran H.264 at 60 fps.

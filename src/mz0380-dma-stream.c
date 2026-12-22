@@ -41,6 +41,16 @@
 
 /* M82: Windows waits ~1.9 s between its pre-STOP and the next SET_VIC. */
 #define MZ0380_STOP_SETTLE_MS		1900
+
+/*
+ * M272: the card answers STOP only once video_capture_mgr has removed the
+ * encoder: ~1.2 s of echo/killall system() calls, then up to 2 s waiting for
+ * tinyvenc to exit on SIGINT, then killall -9. An encoder that does not exit
+ * on SIGINT (seen for encoders started without ever having an input) sits out
+ * the whole 2 s, so the answer can take ~3.5 s. The old 2 s timeout let it
+ * arrive during the next command's wait.
+ */
+#define MZ0380_STOP_TIMEOUT_MS		5000
 /* M268: a SET_VIC ack slower than this is the card's first since power-up. */
 #define MZ0380_SETVIC_COLD_MS		1500
 /*
@@ -129,9 +139,18 @@ static int mz0380_stream_stop_all(struct mz0380_dev *dev,
 				  unsigned int timeout_ms)
 {
 	u32 stop_all = 0xffffffffu;
+	ktime_t start = ktime_get();
+	unsigned int ms;
+	int ret;
 
-	return mz0380_send_command(dev, MZ0380_CMD_STOP_STREAMING,
-				   &stop_all, 1, NULL, timeout_ms);
+	ret = mz0380_send_command(dev, MZ0380_CMD_STOP_STREAMING,
+				  &stop_all, 1, NULL, timeout_ms);
+	ms = ktime_ms_delta(ktime_get(), start);
+	if (timeout_ms && (ret || ms > 1500))
+		dev_info(&dev->pci->dev,
+			 "STOP_STREAMING took %u ms (ret=%d): the encoder did not exit at once (M272)\n",
+			 ms, ret);
+	return ret;
 }
 
 /*
@@ -407,7 +426,7 @@ err:
 	if (vic_fired)
 		dev_warn(&dev->pci->dev,
 			 "stream start failed (%d) after SET_VIC; best-effort STOP_STREAMING ret=%d\n",
-			 ret, mz0380_stream_stop_all(dev, 2000));
+			 ret, mz0380_stream_stop_all(dev, MZ0380_STOP_TIMEOUT_MS));
 	if (aic_newly_armed)
 		mz0380_stream_aic_off(dev);
 	mz0380_dma_flush_events(dev);
@@ -425,7 +444,7 @@ void mz0380_dma_quiesce(struct mz0380_dev *dev)
 	WRITE_ONCE(dev->streaming, false);
 	mz0380_signal_recovery_stop(dev);
 	if (dev->dma_armed && READ_ONCE(dev->pipeline_running)) {
-		int ret = mz0380_stream_stop_all(dev, 2000);
+		int ret = mz0380_stream_stop_all(dev, MZ0380_STOP_TIMEOUT_MS);
 
 		dev_info(&dev->pci->dev,
 			 "quiesce: STOP_STREAMING(all channels) ret=%d\n", ret);
@@ -442,7 +461,7 @@ void mz0380_dma_quiesce(struct mz0380_dev *dev)
 void mz0380_dma_stop_encoder(struct mz0380_dev *dev)
 {
 	if (dev->dma_armed && READ_ONCE(dev->pipeline_running)) {
-		int ret = mz0380_stream_stop_all(dev, 2000);
+		int ret = mz0380_stream_stop_all(dev, MZ0380_STOP_TIMEOUT_MS);
 
 		dev_info(&dev->pci->dev,
 			 "encoder stopped (ret=%d) after %u attachment(s); %u encoder spawn(s) since load, %llu H.264 / %llu raw frames delivered\n",
