@@ -16674,6 +16674,15 @@ validated on hardware**: an empty port, `force_start=1`, a short H.264 capture,
 then a raw capture (pipeline replacement) should log a STOP of ~3.3-3.6 s with
 ret=0 instead of -110.
 
+**Hardware check (same day, port 2 with no source):** `force_start=1`, a 4 s
+H.264 capture (encoder spawned, then detached), 7 min 50 s idle, then a raw
+capture, which replaces the pipeline and sends STOP:
+`STOP_STREAMING took 2251 ms (ret=0): the encoder did not exit at once`.
+The old 2000 ms timeout would have returned -110 here as in M269. The encoder
+did exit on SIGINT, about 1 s after vcm's killall phase, rather than sitting
+out vcm's whole 2 s wait, so the 5 s timeout has ample margin. The next
+SET_VIC was acked after 501 ms and the raw encoder started normally.
+
 No lasting harm was observed: the two endpoints that saw the -110 later
 started new encoders (SET_VIC acked in ~0.5 s) and ran H.264 at 60 fps.
 
