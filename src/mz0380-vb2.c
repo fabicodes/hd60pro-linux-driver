@@ -78,11 +78,10 @@ static int mz0380_start_placeholder_only(struct mz0380_dev *dev, int lock_ret)
 {
 	if (!mz0380_stream_without_signal || !mz0380_persistent_h264)
 		return lock_ret ?: -ENOLCK;
-	/* The H.264 placeholder is one fixed 1080p access unit. */
-	if (!dev->deliver_raw &&
-	    (dev->capture.width != 1920 || dev->capture.height != 1080)) {
+	/* M280: H.264 has a picture for every supported size, not only 1080p. */
+	if (!mz0380_no_signal_has_picture(dev)) {
 		dev_err(&dev->pci->dev,
-			"no HDMI signal, and the H.264 NO SIGNAL picture is 1920x1080 while the capture is set up for %ux%u\n",
+			"no HDMI signal, and there is no H.264 NO SIGNAL picture for a %ux%u capture\n",
 			dev->capture.width, dev->capture.height);
 		return -EPIPE;
 	}

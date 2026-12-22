@@ -563,6 +563,8 @@ void mz0380_handle_event_snapshot(struct mz0380_dev *dev, u32 event);
 void mz0380_dma_flush_events(struct mz0380_dev *dev);
 size_t mz0380_raw_frame_bytes(struct mz0380_dev *dev);
 size_t mz0380_raw_frame_bytes_for(u32 width, u32 height);
+void mz0380_raw_copy_frame(struct mz0380_dev *dev, void *dst, const void *src,
+			   size_t frame);
 
 /* ---- V4L2 (mz0380-video.c, mz0380-vb2.c) -------------------------------- */
 
@@ -616,6 +618,10 @@ void mz0380_no_signal_init(struct mz0380_dev *dev);
 void mz0380_no_signal_activate(struct mz0380_dev *dev, const char *reason);
 void mz0380_no_signal_deactivate(struct mz0380_dev *dev);
 void mz0380_no_signal_stop(struct mz0380_dev *dev);
+void mz0380_no_signal_load_custom(struct device *dev);
+void mz0380_no_signal_release_custom(void);
+const char *mz0380_no_signal_kind(struct mz0380_dev *dev);
+bool mz0380_no_signal_has_picture(struct mz0380_dev *dev);
 
 /* ---- MST3367 HDMI receiver (mz0380-mst3367*.c) -------------------------- */
 

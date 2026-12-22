@@ -16966,3 +16966,39 @@ longer refuses to run on the spawn tally on such a card, and the README's
 spawn budget section names the HD60 Pro.
 
 Built without warnings; not yet run on the card (the test host was off).
+
+## M280 (2026-12-22): an H.264 NO SIGNAL picture at every size, and custom pictures
+
+The H.264 NO SIGNAL picture was one 1920x1080 access unit, so an H.264
+capture at 720p, 480p or 576p had none. During an M277 resolution follow the
+picture froze instead. In a muxed ffmpeg recording that freeze also cost
+audio: with no video packet for longer than the 512 KiB ALSA buffer (2.7 s),
+ffmpeg stopped reading ALSA, and a 720p follow lost 7.8 s of sound (test 2
+of M277). An H.264 capture started with no source at any size but 1080p was
+refused with EPIPE.
+
+**The logo is in the MZ0381's own firmware.** `NOSG_LOGO_Y` (320x240 luma)
+is a symbol in `tinyvenc7` (vaddr `0x45570`, file offset `0x35570`, `.data`)
+and byte-identical to the `tinyvenc5` asset the generator checks (SHA-256
+`dfce4efd...`). The generator now takes either binary (`--firmware`) and
+encodes the logo for all four capture sizes (1920x1080, 1280x720, 720x480,
+720x576). The 1080p access unit came out byte-identical to the one shipped
+since M127b, so that picture did not change. The new ones are about 10 KB
+each. In a local test, each one spliced three times into a libx264 stream of
+its size, followed by the stream again, decoded without errors at the right
+size (123/123 frames).
+
+The driver picks the access unit of the capture size, and a sourceless H.264
+start now works at every size.
+
+**Custom pictures.** At the first probe of a load the driver asks the
+firmware loader for `mz0380/no-signal-WxH.h264` (one Annex-B access unit with
+SPS, PPS and an IDR, at most 618,240 bytes) and `mz0380/no-signal-WxH.yuv`
+(one I420 frame of exactly that size) for each of the four sizes. It keeps
+the ones that pass and logs each one it loaded or ignored. A custom raw
+picture is converted to NV12/YV12 with the live frames' own copy routine.
+`/proc/mz0380-state` shows the picture each port would get (`built-in`,
+`custom`, `none at this size`). The generator makes the files from any image
+(`--image x.png --custom-dir out/`); how-to in `docs/custom-no-signal.md`.
+
+Built without warnings; not yet run on the card (the test host was off).

@@ -272,6 +272,8 @@ static int mz0380_initdev(struct pci_dev *pci_dev,
 			 "card handshake failed (%d) - capture will not be available\n",
 			 err);
 
+	/* M280: once per load, before the first video node exists. */
+	mz0380_no_signal_load_custom(&pci_dev->dev);
 	mz0380_streaming_setup(dev);
 
 	err = mz0380_card_setup(dev);
@@ -471,6 +473,7 @@ static void __exit mz0380_fini(void)
 {
 	mz0380_proc_remove();
 	pci_unregister_driver(&mz0380_pci_driver);
+	mz0380_no_signal_release_custom();
 }
 
 module_init(mz0380_init);

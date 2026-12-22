@@ -15,7 +15,7 @@ budget](#the-encoder-spawn-budget) before you start experimenting.
 |---|---|
 | Video | HDMI in, 1920x1080 at the source rate (50/60 fps tested; 1080i, 720p and 480p are detected but untested) |
 | Formats | `YU12` (I420), `NV12`, `YV12` uncompressed, and `H264` from the card's own encoder |
-| No source | a NO SIGNAL picture at 2 fps instead of a frozen frame or a timeout, in every format |
+| No source | a NO SIGNAL picture at 2 fps instead of a frozen frame or a timeout, in every format and size; [replaceable with your own](docs/custom-no-signal.md) |
 | Hot-plug | unplug and replug the source mid-capture, or swap it for one at another frame rate; the stream carries on |
 | Audio | HDMI audio as an ALSA capture device (48 kHz stereo), on by default |
 | Conformance | `v4l2-compliance` clean |
@@ -397,7 +397,7 @@ src/mz0380-dma.c          DMA windows, IRQ, completion events
 src/mz0380-dma-stream.c   the card's encoder start/stop command sequence
 src/mz0380-dma-drain.c    H.264 and raw frame delivery
 src/mz0380-dma-raw.c      raw slot completeness checks and the copy out
-src/mz0380-no-signal.c    the NO SIGNAL picture
+src/mz0380-no-signal.c    the NO SIGNAL picture (custom ones: docs/custom-no-signal.md)
 src/mz0380-audio.c        ALSA capture
 src/mz0380-proc.c         /proc files
 ```

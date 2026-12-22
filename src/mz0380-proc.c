@@ -217,9 +217,10 @@ static void mz0380_state_receiver(struct seq_file *m, struct mz0380_dev *dev)
 	seq_printf(m, "  cadence    : %u.%02u fps in the last window (encoder mode %u fps), %u receiver measurement(s) caused\n",
 		   dev->cadence_mfps / 1000, dev->cadence_mfps % 1000 / 10,
 		   dev->pipeline_source_fps, dev->cadence_measures);
-	seq_printf(m, "  placeholder: %s, %llu NO SIGNAL IDRs delivered, %llu cadence misses, %llu raw NO SIGNAL frames delivered\n",
+	seq_printf(m, "  placeholder: %s (picture: %s), %llu NO SIGNAL IDRs delivered, %llu cadence misses, %llu raw NO SIGNAL frames delivered\n",
 		   READ_ONCE(dev->no_signal_active) ?
 		   "SHOWING (no usable source)" : "not shown (source is live)",
+		   mz0380_no_signal_kind(dev),
 		   (unsigned long long)dev->no_signal_frames_delivered,
 		   (unsigned long long)dev->no_signal_frames_missed,
 		   (unsigned long long)dev->no_signal_raw_frames);
