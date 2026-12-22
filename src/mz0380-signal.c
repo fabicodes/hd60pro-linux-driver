@@ -243,24 +243,51 @@ static bool mz0380_same_mode(const struct v4l2_dv_timings *a,
 }
 
 /*
+ * M277: may an H.264 capture follow @live to a new frame size?
+ *
+ * Its buffers carry access units, not frames: their size does not depend on
+ * the geometry, and the new SPS that leads the replacement encoder's first
+ * IDR tells the decoder the new size. ffplay and VLC follow that in-stream.
+ * A raw capture cannot: its buffers are exactly one frame of the old size,
+ * and the card has no scaler (M276). Nor does a size the application fixed
+ * with S_DV_TIMINGS, or one the driver has no mode for.
+ */
+static bool mz0380_size_followable(struct mz0380_dev *dev,
+				   const struct v4l2_dv_timings *live)
+{
+	const struct mz0380_mode *mode;
+
+	if (READ_ONCE(dev->deliver_raw) || dev->pipeline_raw ||
+	    dev->timings_set_by_user)
+		return false;
+	mode = mz0380_find_mode(live->bt.width, live->bt.height);
+	return mode->width == live->bt.width &&
+	       mode->height == live->bt.height;
+}
+
+/*
  * M256: may the driver replace the encoder for @live by itself?
  *
  * Until M256 a source that came back in another mode left the NO SIGNAL
  * picture up until the application restarted the capture - and OBS never
  * does, so swapping a 60 Hz device for a 30 Hz one looked like a dead card.
  *
- * Only a change the application cannot see in its buffers qualifies: the same
- * frame size and scan type at another rate. A new size still needs the
- * application to renegotiate. And only mode_follow times per load, because
- * every replacement is an encoder spawn, and a source that keeps changing its
- * mind would otherwise walk the card into its wedge.
+ * Only a change the application can live with qualifies: the same frame size
+ * and scan type at another rate, or (M277) a new size for an H.264 capture.
+ * A raw capture with a new size still needs the application to renegotiate.
+ * And only mode_follow times per load, because every replacement is an
+ * encoder spawn, and a source that keeps changing its mind would otherwise
+ * walk the card into its wedge.
  */
 static bool mz0380_mode_fits_capture(struct mz0380_dev *dev,
 				     const struct v4l2_dv_timings *live)
 {
-	return live->bt.width == dev->capture.width &&
-	       live->bt.height == dev->capture.height &&
-	       live->bt.interlaced == dev->pipeline_source_interlaced;
+	if (live->bt.interlaced != dev->pipeline_source_interlaced)
+		return false;
+	if (live->bt.width == dev->capture.width &&
+	    live->bt.height == dev->capture.height)
+		return true;
+	return mz0380_size_followable(dev, live);
 }
 
 static bool mz0380_mode_followable(struct mz0380_dev *dev,
@@ -319,6 +346,16 @@ static unsigned long mz0380_signal_follow_mode(struct mz0380_dev *dev,
 		 jiffies_to_msecs(jiffies - dev->follow_since),
 		 dev->mode_follow_restarts, mz0380_mode_follow);
 	mz0380_dma_stop_encoder(dev);
+	if (live->bt.width != dev->capture.width ||
+	    live->bt.height != dev->capture.height) {
+		/* M277: H.264 only (mz0380_size_followable). */
+		dev_info(&dev->pci->dev,
+			 "H.264 capture follows the source from %ux%u to %ux%u; the stream changes size at the next IDR\n",
+			 dev->capture.width, dev->capture.height,
+			 live->bt.width, live->bt.height);
+		dev->capture.width = live->bt.width;
+		dev->capture.height = live->bt.height;
+	}
 	return mz0380_signal_start_pipeline(dev, live);
 }
 

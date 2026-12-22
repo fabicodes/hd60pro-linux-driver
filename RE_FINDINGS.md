@@ -16837,3 +16837,49 @@ buffers have no fixed geometry. Neither is implemented.
 Side effect worth knowing: after this, attaching a 1920x1080 capture to the
 detached 1280x720 experiment encoder was refused ("cannot attach a 1920x1080
 capture to the running 1280x720 encoder"); a module reload cleared it.
+
+## M277 (hardware, 2026-12-22): an H.264 capture follows a resolution change
+
+Builds on M256 (mode follow) and M274 (rate changes that keep the link). A
+resolution change used to leave NO SIGNAL up until the application restarted
+the capture, for raw and H.264 alike. For H.264 that is unnecessary: the
+buffers carry access units of a fixed 1 MiB bound whatever the geometry, and
+the replacement encoder's first IDR carries the new SPS. So
+`mz0380_mode_fits_capture` now also accepts a new size for an H.264 pipeline
+(`mz0380_size_followable`: not raw, no S_DV_TIMINGS from the application, a
+size the driver has a mode for, same scan type), and the follow step sets the
+capture size to the new mode before it starts the replacement encoder. Raw
+captures are unchanged: their buffers are one frame of the old size and the
+card cannot scale (M276). The SOURCE_CHANGE event is still sent, so an
+application that renegotiates on it still can.
+
+Hardware, port 1, Fire TV, ffplay on `-input_format h264`, no restarts:
+
+```
+1080p60 -> 720p60
+26907.86 no frames for 1921ms although the receiver reports lock; showing NO SIGNAL
+26908.55 HDMI source changed to 1280x720p@60 (encoder runs 1920x1080p@60); NO SIGNAL while it settles, then the encoder restarts for it
+26912.93 HDMI source held 1280x720p@60 for 4388ms; restarting the encoder for it (automatic restart 1 of 4, one encoder spawn)
+26914.11 H.264 capture follows the source from 1920x1080 to 1280x720; the stream changes size at the next IDR
+26916.95 encoder started: 1280x720p@60 -> H.264
+
+720p60 -> 1080p60
+26968.87 no frames for 1923ms although the receiver reports lock; showing NO SIGNAL
+26969.56 HDMI source changed to 1920x1080p@60 (encoder runs 1280x720p@60); ...
+26973.95 HDMI source held 1920x1080p@60 for 4389ms; restarting the encoder for it (automatic restart 2 of 4, one encoder spawn)
+26975.12 H.264 capture follows the source from 1280x720 to 1920x1080; ...
+26977.94 encoder started: 1920x1080p@60 -> H.264
+```
+
+ffplay continued by itself both times (G_FMT reports the new size). About
+9 s from the source's switch to the new picture: the source's own blackout,
+the 4.4 s settle, the encoder replacement. The 1080p NO SIGNAL picture was
+shown while the capture was still 1080p (13 IDRs); at 720p there is no H.264
+placeholder (it is a fixed 1080p access unit), so the picture froze instead.
+
+After the 720p -> 1080p change ffplay fell behind: the driver delivered ~23
+fps and dropped ~37 fps for want of a free buffer, no oversize warnings.
+Restarting only ffplay (a reattach, no spawn) brought it back to 60 fps with
+no drops, and the same ffplay had taken 41,048 1080p frames without a drop
+before the changes. So that is ffplay's handling of an in-stream size
+increase, not the card; VLC and OBS were not tried.
