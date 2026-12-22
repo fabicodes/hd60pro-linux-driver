@@ -16560,3 +16560,22 @@ after 2 s. Those encoders had been started by `force_start=1` without a source
 both (placeholder only) was fine. Whether such an encoder ignores STOP, and
 whether it still holds one of the card's encoder spawns, is not known yet.
 `force_start` is diagnostic only.
+
+## M270 (hardware, 2026-12-22): a new capture after a resolution change adopts the new size
+
+Port 1, Fire TV switched from 1080p59.94 to 720p60 while VLC captured raw
+1920x1080. As designed (M267): "HDMI source changed to 1280x720p@60 (encoder
+runs 1920x1080p@60); NO SIGNAL until the application restarts the capture".
+Then VLC stopped and a plain `ffmpeg -f v4l2 -i /dev/video0` (no size given)
+was started: ffmpeg's S_FMT with the stale 1920x1080 is resolved to the
+source's 1280x720 (M223, `mz0380_resolve_fmt`), ffmpeg takes the size it is
+given, and the driver restarts the encoder at the new size: `SET_VIC #5
+(fw=7 vi=6 1280x720@60 in 1280x720)`, raw 720p at 60 fps. VLC, reopened, shows
+720p too. So the STREAMON refusal (`mz0380_check_geometry`) is not reached by
+an application that simply restarts; no driver change needed.
+
+Minor: while the stale 1080p capture was still attached, QUERY_DV_TIMINGS
+returned ENOLINK although `/proc/mz0380-state` already showed the 720p source;
+it returned 1280x720 once the new capture ran. An application that queries the
+timings on the SOURCE_CHANGE event before restarting may see "no link" for that
+moment.
