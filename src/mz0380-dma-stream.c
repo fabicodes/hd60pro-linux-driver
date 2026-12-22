@@ -315,6 +315,7 @@ static void mz0380_pipeline_record(struct mz0380_dev *dev, u32 fps,
 	dev->pipeline_enc_bitrate = dev->capture.enc_bitrate;
 	dev->pipeline_enc_gop = dev->capture.enc_gop;
 	dev->pipeline_attach_count++;
+	mz0380_cadence_reset(dev);
 }
 
 int mz0380_dma_start(struct mz0380_dev *dev)

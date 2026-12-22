@@ -201,9 +201,15 @@ static void mz0380_state_receiver(struct seq_file *m, struct mz0380_dev *dev)
 	seq_printf(m, "  rearms     : %llu MST3367 AUTO_POSITION re-arms (only on real lock loss since M233)\n",
 		   (unsigned long long)dev->mst_rearms);
 	/* M256: the count that says a mode change was followed, and what is left. */
-	seq_printf(m, "  mode follow: %u of %u automatic encoder restart(s) used after a source mode change%s\n",
-		   dev->mode_follow_restarts, mz0380_mode_follow,
-		   dev->follow_timing ? "; a new mode is being timed now" : "");
+	if (mz0380_boards[dev->board].mode_follow_unlimited)
+		seq_printf(m, "  mode follow: %u automatic encoder restart(s) after a source mode change (%s)%s\n",
+			   dev->mode_follow_restarts,
+			   mz0380_mode_follow ? "no limit on this card" : "off: mode_follow=0",
+			   dev->follow_timing ? "; a new mode is being timed now" : "");
+	else
+		seq_printf(m, "  mode follow: %u of %u automatic encoder restart(s) used after a source mode change%s\n",
+			   dev->mode_follow_restarts, mz0380_mode_follow,
+			   dev->follow_timing ? "; a new mode is being timed now" : "");
 	/* M274 */
 	seq_printf(m, "  cadence    : %u.%02u fps in the last window (encoder mode %u fps), %u receiver measurement(s) caused\n",
 		   dev->cadence_mfps / 1000, dev->cadence_mfps % 1000 / 10,

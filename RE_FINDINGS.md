@@ -16883,3 +16883,62 @@ Restarting only ffplay (a reattach, no spawn) brought it back to 60 fps with
 no drops, and the same ffplay had taken 41,048 1080p frames without a drop
 before the changes. So that is ffplay's handling of an in-stream size
 increase, not the card; VLC and OBS were not tried.
+
+## M278 (static + hardware, 2026-12-22): no encoder restart limit on the MZ0381
+
+M256 let the driver restart the encoder by itself after a source mode change,
+at most `mode_follow` (4) times per load, "because every replacement is an
+encoder spawn, and a source that keeps changing its mind would otherwise walk
+the card into its wedge". On the MZ0381 that limit has no basis.
+
+**Windows has none.** `mz0380.x64.sys` 1.1.0.190 (YUAN generic package),
+signal thread `FUN_000b5650`: when the measured mode differs from the running
+one (size, rate, scan, colour, `nosg`) it logs
+`[FIRMWARE RESET (%d), cx = %d/%d, cy = %d/%d, fps = %d/%d, ...]` and calls
+`FUN_0009d420` (stop) and `FUN_0009d530` (stream start, SET_VIC/SET_ENC/SET_AIC)
+- on every change, with nothing counted. `FUN_0009d530` has two callers, that
+thread and the stream START (`FUN_000ab810`, whose `+0x6634` counts open
+streams). Its only counter, `+0x1864`, counts mailbox commands in a row that
+went unanswered (50 × 1 ms polls each); every acked command resets it, and at
+100 the driver stops sending: a breaker for a card that has stopped
+answering, not a restart limit.
+
+**The card has none either.** 200 captures in a row on port 4 on one load,
+alternating H.264 and raw, 30 frames each: 200 encoder spawns, every SET_VIC
+acked in 497-543 ms (average 512), no kernel warnings.
+
+So the MZ0381 now follows every change (board flag `mode_follow_unlimited`);
+the HD60 Pro keeps the limit, and `mode_follow=0` still turns following off on
+both. A flapping source cannot restart the encoder faster than the 4 s settle
+check allows. `/proc/mz0380-state` says "no limit on this card".
+
+Two cadence-check (M274) bugs came up on the way:
+
+1. **The window survived from one capture to the next.** The monitor runs
+   only while streaming, so the first window after a new start spanned the
+   gap and measured a low rate (10.81 fps at the third endurance round). The
+   receiver measurement it asked for ran in the millisecond the third
+   encoder started, and that encoder never delivered a frame (the capture
+   timed out on NO SIGNAL). The window now restarts at every pipeline start
+   and attachment. The 200 rounds above ran with that change.
+2. **Every measurement backed off for 30 s,** not only one that found the old
+   mode as M274 intended. A second switch less than 30 s after the first was
+   measured only when the 30 s ran out: the desktop switched 1080p 60 -> 50 ->
+   60 ... Hz every 20 s and port 3 followed 2 of 6 switches. Now only the
+   "source still ..." outcome backs off, and a new encoder clears the
+   back-off.
+
+Hardware, port 3, desktop PC via a splitter, H.264 held open by ffmpeg, 8
+switches 20 s apart:
+
+```
+29302.88 frames arrive at 49.60 fps but the encoder runs 1920x1080p@60; measuring the HDMI source
+29307.45 HDMI source held 1920x1080p@50 for 4387ms; restarting the encoder for it (automatic restart 1 of this load)
+29311.64 encoder started: 1920x1080p@50 -> H.264, encoder spawn 2 since load
+...
+29446.81 HDMI source held 1920x1080p@60 for 4396ms; restarting the encoder for it (automatic restart 8 of this load)
+29450.96 encoder started: 1920x1080p@60 -> H.264, encoder spawn 9 since load
+```
+
+All 8 followed, each measured 10-12 s after the previous encoder started;
+ffmpeg reported no drops.

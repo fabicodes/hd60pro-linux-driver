@@ -275,9 +275,11 @@ static bool mz0380_size_followable(struct mz0380_dev *dev,
  * Only a change the application can live with qualifies: the same frame size
  * and scan type at another rate, or (M277) a new size for an H.264 capture.
  * A raw capture with a new size still needs the application to renegotiate.
- * And only mode_follow times per load, because every replacement is an
- * encoder spawn, and a source that keeps changing its mind would otherwise
- * walk the card into its wedge.
+ * On the HD60 Pro only mode_follow times per load, because every
+ * replacement is an encoder spawn, and a source that keeps changing its mind
+ * would otherwise walk the card into its wedge. The MZ0381 has no limit
+ * (M278); the settle time below already holds it to one restart per
+ * MZ0380_MODE_FOLLOW_SETTLE_MS.
  */
 static bool mz0380_mode_fits_capture(struct mz0380_dev *dev,
 				     const struct v4l2_dv_timings *live)
@@ -290,11 +292,24 @@ static bool mz0380_mode_fits_capture(struct mz0380_dev *dev,
 	return mz0380_size_followable(dev, live);
 }
 
+static bool mz0380_mode_follow_unlimited(const struct mz0380_dev *dev)
+{
+	return mz0380_boards[dev->board].mode_follow_unlimited;
+}
+
+static bool mz0380_mode_follow_used_up(const struct mz0380_dev *dev)
+{
+	if (!mz0380_mode_follow)
+		return true;
+	return !mz0380_mode_follow_unlimited(dev) &&
+	       dev->mode_follow_restarts >= mz0380_mode_follow;
+}
+
 static bool mz0380_mode_followable(struct mz0380_dev *dev,
 				   const struct v4l2_dv_timings *live)
 {
 	return mz0380_mode_fits_capture(dev, live) &&
-	       dev->mode_follow_restarts < mz0380_mode_follow;
+	       !mz0380_mode_follow_used_up(dev);
 }
 
 /*
@@ -324,7 +339,7 @@ static const char *mz0380_mode_change_outcome(struct mz0380_dev *dev,
 {
 	if (!mz0380_mode_fits_capture(dev, live) || !mz0380_mode_follow)
 		return "NO SIGNAL until the application restarts the capture";
-	if (dev->mode_follow_restarts >= mz0380_mode_follow)
+	if (mz0380_mode_follow_used_up(dev))
 		return "the automatic restarts of this load are used up; NO SIGNAL until the application restarts the capture";
 	return "NO SIGNAL while it settles, then the encoder restarts for it";
 }
@@ -339,12 +354,22 @@ static unsigned long mz0380_signal_follow_mode(struct mz0380_dev *dev,
 {
 	dev->follow_timing = false;
 	dev->mode_follow_restarts++;
-	dev_info(&dev->pci->dev,
-		 "HDMI source held %ux%u%c@%u for %ums; restarting the encoder for it (automatic restart %u of %u, one encoder spawn)\n",
-		 live->bt.width, live->bt.height,
-		 live->bt.interlaced ? 'i' : 'p', mz0380_source_fps(live),
-		 jiffies_to_msecs(jiffies - dev->follow_since),
-		 dev->mode_follow_restarts, mz0380_mode_follow);
+	if (mz0380_mode_follow_unlimited(dev))
+		dev_info(&dev->pci->dev,
+			 "HDMI source held %ux%u%c@%u for %ums; restarting the encoder for it (automatic restart %u of this load)\n",
+			 live->bt.width, live->bt.height,
+			 live->bt.interlaced ? 'i' : 'p',
+			 mz0380_source_fps(live),
+			 jiffies_to_msecs(jiffies - dev->follow_since),
+			 dev->mode_follow_restarts);
+	else
+		dev_info(&dev->pci->dev,
+			 "HDMI source held %ux%u%c@%u for %ums; restarting the encoder for it (automatic restart %u of %u, one encoder spawn)\n",
+			 live->bt.width, live->bt.height,
+			 live->bt.interlaced ? 'i' : 'p',
+			 mz0380_source_fps(live),
+			 jiffies_to_msecs(jiffies - dev->follow_since),
+			 dev->mode_follow_restarts, mz0380_mode_follow);
 	mz0380_dma_stop_encoder(dev);
 	if (live->bt.width != dev->capture.width ||
 	    live->bt.height != dev->capture.height) {
@@ -482,6 +507,21 @@ static unsigned long mz0380_signal_silent(struct mz0380_dev *dev,
  * Called only while frames arrive on a settled pipeline; every other monitor
  * path restarts the window.
  */
+/*
+ * M274: forget the window. Every new encoder and every new attachment starts
+ * a fresh one: a window that spans the gap between two captures measures the
+ * gap, and the first evaluation after a start then asked for a receiver
+ * measurement in the same millisecond the encoder started (endurance run,
+ * port 4: that encoder never delivered a frame). A back-off from the old
+ * encoder does not carry over either.
+ */
+void mz0380_cadence_reset(struct mz0380_dev *dev)
+{
+	dev->cadence_base_stamp = 0;
+	dev->cadence_off_since = 0;
+	dev->cadence_next_measure = jiffies;
+}
+
 static bool mz0380_cadence_suspect(struct mz0380_dev *dev)
 {
 	unsigned long now = jiffies;
@@ -524,8 +564,6 @@ static bool mz0380_cadence_suspect(struct mz0380_dev *dev)
 		return false;
 
 	dev->cadence_off_since = 0;
-	dev->cadence_next_measure = now +
-		msecs_to_jiffies(MZ0380_CADENCE_BACKOFF_MS);
 	dev->cadence_measures++;
 	dev_info(&dev->pci->dev,
 		 "frames arrive at %u.%02u fps but the encoder runs %ux%u%c@%u; measuring the HDMI source\n",
@@ -625,6 +663,14 @@ static unsigned long mz0380_signal_monitor_step(struct mz0380_dev *dev)
 	 * waiting for an IDR as after a recovery.
 	 */
 	if (cadence && mz0380_pipeline_matches_signal(dev, &live)) {
+		/*
+		 * Only this outcome backs off. A measurement that found a new
+		 * rate must not: until M278 it did, and a second switch less
+		 * than 30 s after the first went unmeasured for the rest of
+		 * the 30 s (50 -> 60 -> 50 Hz, 20 s apart, on the MZ0381).
+		 */
+		dev->cadence_next_measure = jiffies +
+			msecs_to_jiffies(MZ0380_CADENCE_BACKOFF_MS);
 		dev_info(&dev->pci->dev,
 			 "HDMI source still %ux%u%c@%u; frame cadence check backs off for %u s\n",
 			 live.bt.width, live.bt.height,
@@ -665,6 +711,7 @@ void mz0380_signal_recovery_start(struct mz0380_dev *dev)
 	dev->silent_stamp = 0;
 	dev->pending_measure_stamp = 0;
 	dev->follow_timing = false;
+	mz0380_cadence_reset(dev);
 	WRITE_ONCE(dev->h264_waiting_for_idr, true);
 	WRITE_ONCE(dev->last_h264_frame_stamp, jiffies);
 	mod_delayed_work(MZ0380_SYSTEM_WQ, &dev->signal_recovery_work, 0);

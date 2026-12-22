@@ -36,6 +36,12 @@ const struct mz0380_board mz0380_boards[] = {
 	[MZ0380_BOARD_YUAN_MZ0381_4CH] = {
 		.name = "YUAN MZ0381 (4-port HDMI)",
 		.video_channels = 1,
+		/*
+		 * M278: Windows restarts the encoder on every mode change and
+		 * counts nothing (FUN_000b5650 "[FIRMWARE RESET]"), and 200
+		 * back-to-back encoder restarts on one load never wedged.
+		 */
+		.mode_follow_unlimited = true,
 	},
 };
 const unsigned int mz0380_bcount = ARRAY_SIZE(mz0380_boards);

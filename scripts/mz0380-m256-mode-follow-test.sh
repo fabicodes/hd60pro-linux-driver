@@ -69,7 +69,9 @@ as_user() {
 }
 state() { cat /proc/mz0380-state 2>/dev/null; }
 spawns() { state | sed -n 's/.*enc spawns : \([0-9]*\).*/\1/p'; }
-follows() { state | sed -n 's/.*mode follow: \([0-9]*\) of.*/\1/p'; }
+follows() { state | sed -n 's/.*mode follow: \([0-9]*\) \(of\|automatic\).*/\1/p' | head -1; }
+# M278: the MZ0381 follows every change; there is no allowance to use up.
+unlimited() { state | grep -q 'mode follow: .*no limit on this card'; }
 raw_frames() { state | sed -n 's/.*raw frames : \([0-9]*\) delivered.*/\1/p'; }
 source_now() { state | sed -n 's/.*source     : //p'; }
 node() {
@@ -160,7 +162,7 @@ t=$(frames_resume 20) && ok "capture running on $MODE_A after ${t}s ($(source_no
 S0=$(spawns)
 F0=$(follows)
 echo "   baseline: $S0 spawn(s), $F0 automatic restart(s) used on this load"
-[ $((ALLOW - F0)) -ge 2 ] ||
+unlimited || [ $((ALLOW - F0)) -ge 2 ] ||
 	{ bad "only $((ALLOW - F0)) automatic restart(s) left on this load - reload the module (drop REUSE=1)"; exit 1; }
 
 follow_step() {	# follow_step <label> <mode> <n-th followed change>
@@ -191,27 +193,31 @@ follow_step "step 1" "$MODE_B" 1
 follow_step "step 2" "$MODE_A" 2
 
 echo
-echo "=== step 3: allowance used up - source -> $MODE_B must hold NO SIGNAL ==="
-echo "$(follows)" > /sys/module/mz0380/parameters/mode_follow
-dmesg -C
-before=$(spawns)
-swap_to "$MODE_B"
-wait_noticed 20 || bad "step 3: the driver never saw the source change"
-sleep 12
-[ "$(spawns)" = "$before" ] && ok "step 3: no spawn spent in 15 s" ||
-	bad "step 3: spawns $before -> $(spawns) with the allowance used up"
-dmesg | grep -q "automatic restarts of this load are used up" &&
-	ok "step 3: the log says the allowance is used up" ||
-	bad "step 3: no 'used up' line in the log"
-state | grep -q "placeholder: SHOWING" && ok "step 3: NO SIGNAL is showing" ||
-	bad "step 3: NO SIGNAL is not showing: $(state | sed -n 's/.*placeholder: //p' | cut -c1-40)"
-swap_to "$MODE_A"
-t=$(frames_resume 30) && ok "step 3: back on $MODE_A, frames resumed after ${t}s" ||
-	bad "step 3: frames did not resume on $MODE_A"
-[ "$(spawns)" = "$before" ] && ok "step 3: still $before spawns - the pending replacement was cancelled, not carried out" ||
-	bad "step 3: spawns $before -> $(spawns)"
-kill -0 "$FFPID" 2>/dev/null && ok "step 3: the capture never ended" ||
-	bad "step 3: the capture ended: $(head -1 "$OUT/ffmpeg.log")"
+if unlimited; then
+	echo "=== step 3: skipped - this card has no restart limit (M278) ==="
+else
+	echo "=== step 3: allowance used up - source -> $MODE_B must hold NO SIGNAL ==="
+	echo "$(follows)" > /sys/module/mz0380/parameters/mode_follow
+	dmesg -C
+	before=$(spawns)
+	swap_to "$MODE_B"
+	wait_noticed 20 || bad "step 3: the driver never saw the source change"
+	sleep 12
+	[ "$(spawns)" = "$before" ] && ok "step 3: no spawn spent in 15 s" ||
+		bad "step 3: spawns $before -> $(spawns) with the allowance used up"
+	dmesg | grep -q "automatic restarts of this load are used up" &&
+		ok "step 3: the log says the allowance is used up" ||
+		bad "step 3: no 'used up' line in the log"
+	state | grep -q "placeholder: SHOWING" && ok "step 3: NO SIGNAL is showing" ||
+		bad "step 3: NO SIGNAL is not showing: $(state | sed -n 's/.*placeholder: //p' | cut -c1-40)"
+	swap_to "$MODE_A"
+	t=$(frames_resume 30) && ok "step 3: back on $MODE_A, frames resumed after ${t}s" ||
+		bad "step 3: frames did not resume on $MODE_A"
+	[ "$(spawns)" = "$before" ] && ok "step 3: still $before spawns - the pending replacement was cancelled, not carried out" ||
+		bad "step 3: spawns $before -> $(spawns)"
+	kill -0 "$FFPID" 2>/dev/null && ok "step 3: the capture never ended" ||
+		bad "step 3: the capture ended: $(head -1 "$OUT/ffmpeg.log")"
+fi
 
 echo
 dmesg > "$OUT/dmesg.log"

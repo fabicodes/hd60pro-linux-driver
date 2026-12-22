@@ -68,7 +68,7 @@
 #define MZ0380_MODE_FOLLOW_SETTLE_MS	4000	/* a new mode must hold this long  */
 #define MZ0380_CADENCE_WINDOW_MS	2000	/* M274: frame-rate window         */
 #define MZ0380_CADENCE_HOLD_MS		3000	/* M274: off-rate before a read    */
-#define MZ0380_CADENCE_BACKOFF_MS	30000	/* M274: after a read, wait this   */
+#define MZ0380_CADENCE_BACKOFF_MS	30000	/* M274: after a no-change read     */
 #define MZ0380_CARD_READY_TIMEOUT_MS	15000	/* CMD_INIT retries after boot     */
 #define MZ0380_NO_SIGNAL_FPS		2
 /* A raw frame this recent means the source is live; no placeholder needed. */
@@ -98,6 +98,12 @@ struct mz0380_dev;
 struct mz0380_board {
 	const char *name;
 	unsigned int video_channels;	/* HDMI inputs this board exposes */
+	/*
+	 * M278: follow a source mode change as often as it happens; the
+	 * mode_follow parameter's per-load limit does not apply (0 still turns
+	 * following off).
+	 */
+	bool mode_follow_unlimited;
 };
 
 struct mz0380_subid {
@@ -572,6 +578,7 @@ struct mz0380_mode {
 };
 const struct mz0380_mode *mz0380_find_mode(u32 width, u32 height);
 u32 mz0380_source_fps(const struct v4l2_dv_timings *timings);
+void mz0380_cadence_reset(struct mz0380_dev *dev);
 int mz0380_query_signal(struct mz0380_dev *dev,
 			struct v4l2_dv_timings *timings);
 void mz0380_signal_event(struct mz0380_dev *dev);

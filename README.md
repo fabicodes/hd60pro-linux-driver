@@ -246,16 +246,20 @@ source when it is hidden.
 | `YV12` | 3,110,400 | |
 | `H264` | up to ~610 KiB | the card's encoder, High profile; key frames every 32 frames |
 
-There is no scaler: the frame size is the source's. A source that changes
-resolution mid-capture raises a V4L2 `SOURCE_CHANGE` event, shows NO SIGNAL,
-and the application restarts the capture at the new size.
+There is no scaler: the frame size is the source's. A raw capture whose
+source changes resolution raises a V4L2 `SOURCE_CHANGE` event, shows NO
+SIGNAL, and the application restarts the capture at the new size. An H.264
+capture follows the new size by itself: the stream changes size at the next
+keyframe.
 
 A source that changes only its frame rate - a 60 Hz device swapped for a 30 Hz
-one - is followed without the application doing anything: once the new mode
-has held for about four seconds the driver restarts the card's encoder for it,
-and the picture returns a few seconds later. Each such restart is one encoder
+one, or a 60 -> 50 Hz switch that keeps the HDMI link up - is followed without
+the application doing anything: once the new mode has held for about four
+seconds the driver restarts the card's encoder for it, and the picture
+returns a few seconds later. On the HD60 Pro each such restart is one encoder
 spawn, so the driver does it at most `mode_follow` times per load (4 by
-default). After that, or with `mode_follow=0`, NO SIGNAL stays up until the
+default). The MZ0381 has no such limit and follows every change. After the
+limit, or with `mode_follow=0` on either card, NO SIGNAL stays up until the
 application restarts the capture - in OBS, re-select the device in the
 source's properties.
 
@@ -277,7 +281,7 @@ None are needed. `modinfo mz0380` lists them all; the ones worth knowing:
 | `persistent_h264` | 1 | keep the encoder running between captures - leave on |
 | `stream_without_signal` | 1 | allow a capture to start with no source (shows NO SIGNAL) |
 | `force_rx_reset` | 0 | cold MST3367 bring-up at load even when the receiver still matches a committed one - clears a stale or phantom lock left by the card's own userspace |
-| `mode_follow` | 4 | automatic encoder restarts per load when the source changes frame rate; 0 = leave it to the application |
+| `mode_follow` | 4 | automatic encoder restarts per load when the source changes mode (no limit on the MZ0381); 0 = leave it to the application |
 | `h264_frame_divisor` | 0 | 0 = encode every frame; 2 = every second frame |
 | `post_skip` | 0 | uncompressed decimation: deliver one in `post_skip+1` frames |
 | `raw_full_range` | 0 | label uncompressed formats full-range (0-255) |

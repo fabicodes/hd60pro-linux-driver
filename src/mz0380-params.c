@@ -59,7 +59,7 @@ MODULE_PARM_DESC(dma_iova_base,
 unsigned int mz0380_mode_follow = 4;
 module_param_named(mode_follow, mz0380_mode_follow, uint, 0644);
 MODULE_PARM_DESC(mode_follow,
-		 "how many times per load the driver may restart the encoder by itself when the source comes back in another frame rate at the same size (default 4; each costs one encoder spawn). 0 = never: NO SIGNAL stays up until the application restarts the capture");
+		 "how many times per load the driver may restart the encoder by itself when the source comes back in another mode it can follow (default 4; each costs one encoder spawn). The MZ0381 has no limit: any value but 0 follows every change. 0 = never, on every card: NO SIGNAL stays up until the application restarts the capture");
 
 unsigned int mz0380_fault_inject;
 module_param_named(fault_inject, mz0380_fault_inject, uint, 0644);
