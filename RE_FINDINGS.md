@@ -16770,3 +16770,36 @@ reads 60.01 fps. The application kept running throughout. The picture
 stopped for about 4 s around the encoder replacement (no frames between the
 STOP and the new encoder; the raw placeholder was not shown, 0 raw NO SIGNAL
 frames), which the operator saw as "video stopped for a short moment".
+
+## M275 (hardware, 2026-12-22): a colour format change during a capture keeps the old CSC
+
+Port 1, Fire TV stick at 720p60, raw capture into ffplay, M274 build.
+
+- **RGB -> YCbCr in the stick's menu, link up:** the picture turned green and
+  stayed green. Cause: the receiver CSC still ran the RGB matrix chosen at
+  the encoder start (M130's failure: luma lands on green). Nothing in the
+  driver re-checks the colour space while frames arrive.
+- `echo csc > /proc/mz0380-hdmi` (M237's manual re-read + re-apply) half a
+  minute after the switch read BANK2 0x48 = **0x90 (RGB)**, link HDMI, AVI
+  packets arriving (B2 0b=7a 0c=01 0e=b0) - so the CSC stayed on the RGB
+  matrix.
+- A new encoder start (a 2 s H.264 capture, then the viewer again: two
+  spawns) read **0x48 = 0xd0 (YUV444)** in the output diag, set CSC 0x92 = 0x00
+  (bypass), and the colours were correct (operator).
+- Two more standalone re-reads right after returned 0xd0 both times.
+
+So the standalone read path is not the problem (unlike M133's single 0x00):
+the receiver's 0x48 itself stayed stale after the source changed its AVI
+colour space, until something in the stream-start sequence refreshed it.
+What that is has not been isolated; the candidates are the full receiver
+measurement before SET_VIC (`mz0380_mst3367_read_signal`, which freezes the
+output via 0xab bit 7 while retiming) and SET_VIC itself. B2 0x0e changes
+between reads (00 / b0 / 30 / 90) and may be a packet-update flag - the first
+lead for detecting the change without a restart. Until then: a colour format
+change during a capture shows wrong colours until the capture restarts.
+
+**Colour depth "up to 10 bit" (from 8), then "up to 12 bit", link up:** no
+link drop, no log line, 60.01 fps, timings and colour space unchanged, no
+visible change (operator). The stick most
+likely keeps sending 8 bit, since the card's EDID would have to announce deep
+colour; the driver has no view of the incoming bit depth.
